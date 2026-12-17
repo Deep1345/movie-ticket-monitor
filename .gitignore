@@ -1,0 +1,25 @@
+# Python virtual environment
+.venv/
+
+# Python generated files
+__pycache__/
+*.py[cod]
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# macOS files
+.DS_Store
+
+# Local SQLite database
+db.sqlite3
+
+# Testing cache
+.pytest_cache/
+
+# Tool caches and coverage
+.ruff_cache/
+.coverage
+htmlcov/

@@ -1,0 +1,11 @@
+# Tool configuration only (this is not a packaged project).
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+extend-exclude = ["*/migrations/*"]
+
+[tool.ruff.lint]
+# E/W: pycodestyle, F: pyflakes (unused imports, undefined names), I: import sorting,
+# B: bugbear (likely bugs), DJ: Django-specific checks, UP: modern Python syntax.
+select = ["E", "W", "F", "I", "B", "DJ", "UP"]
