@@ -1,6 +1,6 @@
 """Smoke tests: prove pytest, pytest-django and PostgreSQL are wired up.
 
-Real catalogue tests arrive on Day 1 (D01.S4).
+The real catalogue tests are in test_models.py and test_seed_data.py.
 """
 
 import pytest
