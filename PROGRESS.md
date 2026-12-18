@@ -1,5 +1,5 @@
 # Progress
-**Current day:** 1   **Last completed step:** D01.S4   **Next step:** D02.S1
+**Current day:** 4   **Last completed step:** D04.S2   **Next step:** D05.S1
 
 ---
 
@@ -364,3 +364,487 @@ cd backend
 
 **Suggestions / follow-ups** (not done)
 - None.
+
+---
+
+## D02.S1 — DRF, django-filter and drf-spectacular  ✅ Done
+**Date:** 2026-12-18
+
+**What was done**
+- Installed and pinned `djangorestframework==3.18.3`, `django-filter==26.2` and `drf-spectacular==0.30.0` in `requirements.txt`.
+- Added them to `INSTALLED_APPS`, with comments saying what each is for.
+- Added a `REST_FRAMEWORK` settings block:
+  - global `PageNumberPagination`, `PAGE_SIZE = 20`
+  - `DjangoFilterBackend` as the default filter backend
+  - JSON-only renderer
+  - drf-spectacular's `AutoSchema`
+- Added `SPECTACULAR_SETTINGS` (title, description, version).
+- Routed `/api/schema/` (OpenAPI schema) and `/api/docs/` (Swagger UI).
+- Added 4 tests in `backend/config/tests/test_api_docs.py`.
+
+**Files**
+- `backend/requirements.txt` — changed: three new packages
+- `backend/config/settings.py` — changed: `INSTALLED_APPS`, `REST_FRAMEWORK`, `SPECTACULAR_SETTINGS`
+- `backend/config/urls.py` — changed: schema and docs routes
+- `backend/config/tests/__init__.py`, `backend/config/tests/test_api_docs.py` — created
+
+**How to verify**
+```bash
+cd backend
+../.venv/bin/pip install -r requirements-dev.txt
+../.venv/bin/python manage.py spectacular --validate --fail-on-warn   # prints the schema, exit code 0
+../.venv/bin/pytest -q                                                 # 32 passed
+../.venv/bin/python manage.py runserver
+# http://localhost:8000/api/docs/    -> Swagger UI (no endpoints listed yet; they arrive in D02.S2)
+# http://localhost:8000/api/schema/  -> downloads the YAML schema
+```
+
+**Concepts to study**
+- **DRF global settings:** `REST_FRAMEWORK` holds the defaults for every API view (pagination, filters, renderers, auth).
+  A view overrides one by setting the matching attribute, e.g. `pagination_class = None`.
+- **Pagination:** `PageNumberPagination` wraps lists as `{"count", "next", "previous", "results"}`. It runs a
+  `COUNT(*)` plus a `LIMIT 20 OFFSET n` query. The alternative, `CursorPagination`, is faster on huge tables but
+  can't jump to page N.
+- **OpenAPI:** a standard, machine-readable description of an API. drf-spectacular builds it by inspecting views and
+  serializers, so the docs can't drift from the code. Swagger UI is just a web page that renders it.
+- **Renderers:** a renderer turns the view's Python data into bytes (JSON here). The browsable API is DRF's HTML renderer.
+
+**Decisions and trade-offs**
+- JSON-only renderer instead of DRF's browsable API: it matches "the backend renders no HTML except the admin", and
+  Swagger UI covers interactive exploration. To re-enable the browsable API in development, add
+  `rest_framework.renderers.BrowsableAPIRenderer` to `DEFAULT_RENDERER_CLASSES`.
+- Schema and docs routes live in `config/urls.py`, because they belong to the whole API, not to one app.
+- The schema is checked with `--validate --fail-on-warn` in a test, so a serializer that confuses drf-spectacular
+  fails CI instead of silently producing wrong docs.
+- Authentication and permissions are left at DRF's defaults (session + basic auth, `AllowAny`). Day 3 sets them deliberately.
+
+**Suggestions / follow-ups** (not done)
+- Swagger UI loads its JavaScript and CSS from a CDN (jsDelivr), so `/api/docs/` needs internet access. The
+  `drf-spectacular-sidecar` package serves them locally; that's a new dependency, so only if you want it.
+
+---
+
+## D02.S2 — Catalogue serializers and read-only viewsets  ✅ Done
+**Date:** 2026-12-18
+
+**What was done**
+- Serializers:
+  - `CitySerializer` (id, name, slug)
+  - `MovieSerializer` (id, title, language, certificate, runtime_minutes, release_date)
+  - `TheatreSerializer` (id, name, area, nested `city`)
+- Filters (django-filter):
+  - `MovieFilter`: `?city=<slug>` (movies with an **upcoming, non-cancelled** showtime in that city) and `?language=` (case-insensitive)
+  - `TheatreFilter`: `?city=<slug>`
+- Viewsets:
+  - `CityViewSet`: list only, as in the contract
+  - `MovieViewSet`: list and detail, plus `SearchFilter` for `?search=` on the title
+  - `TheatreViewSet`: list and detail, with `select_related("city")`
+- Routes with a `SimpleRouter`, mounted at `/api/`.
+
+**Files**
+- `backend/catalog/serializers.py` — created
+- `backend/catalog/filters.py` — created
+- `backend/catalog/views.py` — created
+- `backend/catalog/urls.py` — created: router
+- `backend/config/urls.py` — changed: `path("api/", include("catalog.urls"))`
+
+**How to verify**
+```bash
+cd backend
+../.venv/bin/python manage.py seed_data --reset          # fresh data (dates start today)
+../.venv/bin/python manage.py runserver
+curl -s localhost:8000/api/cities/
+curl -s 'localhost:8000/api/movies/?city=mumbai&language=hindi'
+curl -s 'localhost:8000/api/movies/?search=night'
+curl -s 'localhost:8000/api/theatres/?city=chennai'
+curl -s 'localhost:8000/api/theatres/?page=2'
+# or try them all in Swagger UI: http://localhost:8000/api/docs/
+```
+Checked against the seed data:
+- cities 5; movies 12; `?language=hindi` 4; `?search=night` gives "Kaveri Nights" and "Midnight in Old Delhi"
+- `?city=mumbai` returns 12 movies with no duplicates; `?city=atlantis` returns 0
+- theatres 30, split into pages of 20 + 10 with a `next` link; `?city=chennai` returns 6
+- unknown id → 404; POST → 405
+- **Every list ran exactly 2 queries** (COUNT + SELECT), including theatres with their nested city.
+
+**Concepts to study**
+- **Serializer → JSON:** a `ModelSerializer` reads field types from the model. Nesting a serializer as a field
+  (`city = CitySerializer()`) embeds the related object instead of its id.
+- **Viewsets, mixins and routers:** `ReadOnlyModelViewSet` = list + retrieve. A `GenericViewSet` with only
+  `ListModelMixin` gives list alone. The router turns each viewset into URL patterns, and unsupported methods get 405.
+- **`select_related`:** a SQL JOIN for foreign keys, so the nested city is loaded in the same query (no N+1).
+- **Filtering across relations, one `.filter()` vs two:** conditions inside one `.filter()` on a multi-valued relation
+  must match the *same* related row. Separate `.filter()` calls can match *different* rows. `distinct()` removes the
+  duplicate movies the JOIN produces.
+
+**Decisions and trade-offs**
+- `?city=` takes the slug, not the numeric id: readable, stable URLs (`?city=bengaluru`), consistent with `--city <slug>`
+  commands later.
+- "Showing in a city" means **an upcoming, non-cancelled showtime** (start ≥ now, status not `cancelled`).
+  Sold-out shows still count: the movie is playing, and users may want an alert when seats come back.
+  (Changed after review: the first version counted cancelled shows.)
+- Cancelled shows are excluded with `showtimes__status__in=SHOWING_STATUSES`, **not** `~Q(showtimes__status="cancelled")`.
+  On a multi-valued relation, Django turns a negated condition into a subquery meaning "the movie has no cancelled
+  showtime at all". Checked: a movie with one cancelled and one sold-out show in Pune is listed by the fix, but the
+  `~Q` version hides it.
+- `JOIN + distinct()` instead of an `Exists(...)` subquery: the most common way to write it. `Exists` avoids
+  DISTINCT and is often faster on big tables; Day 5 is a good place to compare their query plans.
+- `SimpleRouter` (no `/api/` root page), so other apps can add their own routers later without clashing.
+- Internal fields (`source`, `external_id`, `updated_at`) are not exposed.
+- Permissions are not set yet: Day 3 marks these views `AllowAny` explicitly.
+
+**Suggestions / follow-ups** (not done)
+- 404s currently look like `{"detail": "No Movie matches the given query."}`. Day 6 gives all errors one consistent shape.
+- `/api/cities/` returns at most 5 rows but is still paginated (the contract says all lists are). Movie and theatre
+  counts are added on Day 5.
+
+---
+
+## D02.S3 — Showtimes endpoint  ✅ Done
+**Date:** 2026-12-18
+
+**What was done**
+- `GET /api/showtimes/` (list only, as in the contract) via `ShowtimeViewSet`. It lists **only showtimes that haven't
+  started yet** (`get_queryset()` filters `start_time >= now`). Changed after review: the first version included past shows.
+- `ShowtimeSerializer`: id, start_time, format, language, price, status, seats_left, plus a nested `movie` summary
+  (`MovieSummarySerializer`: id, title, certificate, runtime_minutes) and `theatre` summary
+  (`TheatreSummarySerializer`: id, name, area, city slug via `SlugRelatedField`).
+- `ShowtimeFilter`:
+  - `?city=<slug>`; `?movie=<id>` and `?theatre=<id>` (`NumberFilter`)
+  - `?date=YYYY-MM-DD` (`start_time__date`, evaluated in Indian time)
+  - `?format=` (`ChoiceFilter`: invalid values give 400)
+  - `?language=` is left for the developer's Own-it task.
+- Queryset: `select_related("movie", "theatre__city").order_by("start_time", "id")`.
+- **Settings change:** `REST_FRAMEWORK["URL_FORMAT_OVERRIDE"] = None`. DRF reserves `?format=` for choosing the response
+  format, so `?format=IMAX_2D` returned 404. Disabling it lets the contract's `format` filter work. The schema test now
+  asks for JSON with an `Accept` header instead of `?format=json`.
+
+**Files**
+- `backend/catalog/serializers.py` — changed: `MovieSummarySerializer`, `TheatreSummarySerializer`, `ShowtimeSerializer`
+- `backend/catalog/filters.py` — changed: `ShowtimeFilter`
+- `backend/catalog/views.py` — changed: `ShowtimeViewSet`
+- `backend/catalog/urls.py` — changed: `showtimes` route
+- `backend/config/settings.py` — changed: `URL_FORMAT_OVERRIDE`
+- `backend/config/tests/test_api_docs.py` — changed: schema test uses the `Accept` header
+
+**How to verify**
+```bash
+cd backend
+../.venv/bin/python manage.py seed_data --reset   # dates start today
+../.venv/bin/python manage.py runserver
+curl -s 'localhost:8000/api/showtimes/?city=delhi&date=2026-12-19'
+curl -s 'localhost:8000/api/showtimes/?format=IMAX_2D'
+curl -s 'localhost:8000/api/showtimes/?format=8K'     # 400 with the valid choices
+```
+Checked against the seed data:
+- 1,680 showtimes, 20 per page
+- `?city=delhi&date=<tomorrow>` returned 48, all in Delhi and all on that date
+- `?format=IMAX_2D` returned 167, all IMAX_2D; `?format=json` gives 400; unknown movie id gives an empty list; a bad date gives 400
+- pages 1–3 for Mumbai: 60 rows, no repeats
+- **2 queries per request** at page size 1, page size 20, and with all filters combined
+- a show at 00:30 IST on 20 Dec (stored as 19:00 UTC on 19 Dec) is returned for `?date=2026-12-20`, not for the 19th.
+
+**Concepts to study**
+- **`select_related` across two hops:** `"theatre__city"` JOINs theatre, then city. One query loads everything the nested
+  serializers print, so the query count doesn't grow with the page size.
+- **Stable ordering for pagination:** `LIMIT/OFFSET` over a non-unique sort key can return ties in any order, so a row
+  can repeat or vanish between pages. A unique tie-breaker (`id`) fixes it.
+- **`__date` and time zones:** with `USE_TZ=True`, Django converts `start_time` to the current time zone (Asia/Kolkata)
+  in SQL before taking the date, so dates mean what an Indian user expects.
+- **Reserved query parameters:** frameworks claim some names (`format` in DRF, `page` for pagination, `search` for
+  `SearchFilter`). Check for clashes before choosing a filter name.
+
+**Decisions and trade-offs**
+- Summary serializers for nested movie and theatre: smaller responses, and only the fields a showtime list needs.
+- `NumberFilter` for movie and theatre: an unknown id returns an empty list with no extra query. `ModelChoiceFilter`
+  would validate the id (400) at the cost of one more query.
+- `price` stays a string (`"190.00"`), which is DRF's default for decimals. It keeps exact money values in JSON, where
+  numbers are usually parsed as floats.
+- `URL_FORMAT_OVERRIDE = None` instead of renaming the filter: the contract says `format`, and we only serve JSON
+  anyway. Clients use `Accept` headers instead.
+- **Past showtimes are hidden**: users can't book them. The filter is in `get_queryset()`, not in the class-level
+  `queryset`, because the class body runs once at server start, so `timezone.now()` there would be frozen. Checked:
+  at 10:51 IST, the 47 shows at 10:00 today were gone (1,633 of 1,680 listed, the first at 13:15), still 2 queries.
+- **Cancelled upcoming showtimes are still listed**, with `status: "cancelled"`, so users can see that a show they
+  were watching was cancelled. (Movies' `?city=` filter, by contrast, ignores cancelled shows when deciding whether a
+  movie is showing.)
+
+**Suggestions / follow-ups** (not done)
+- Day 5's `explain_query` will measure this exact query (showtimes filtered by city and date, ordered by start_time).
+
+---
+
+## D02.S4 — Catalogue API tests  ✅ Done
+**Date:** 2026-12-18
+
+**What was done**
+- Added `catalog/tests/test_api.py` with **37 tests** covering all four catalogue endpoints.
+  - **Every list endpoint** has a `django_assert_num_queries(2)` test with rows spread over several movies, theatres
+    and cities (cities, movies, movies `?city=`, theatres, showtimes).
+  - Cities: the pagination envelope, 25 rows giving pages of 20 + 5, and no detail route (not in the contract).
+  - Movies: fields, detail and 404, `?search=`, `?language=` (any case). Under `?city=` (a test class): upcoming only,
+    past excluded, cancelled-only excluded, sold-out counted, the `~Q` regression, both conditions on the *same*
+    showtime, no duplicates, unknown city.
+  - Theatres: nested city, `?city=`, detail and 404.
+  - Showtimes: response shape (IST `+05:30`, price as a string), past hidden, cancelled upcoming listed, `?city=`,
+    `?movie=` + `?theatre=`, `?format=`, invalid format → 400, `?date=` uses the Indian date, stable order on ties.
+  - All four endpoints: POST → 405.
+- Added an `api_client` fixture (DRF `APIClient`) to `conftest.py`.
+- Removed the settings-only `test_lists_are_paginated_by_20` from `config/tests/`: the real pagination test replaces it.
+- **Checked that the tests catch real bugs:** removing `select_related` from showtimes failed exactly
+  `test_showtimes_list_query_count`, and removing the hide-past-shows filter failed exactly `test_past_showtimes_are_hidden`.
+  The code was restored afterwards.
+- Wrote `docs/daily/day-02.md`.
+
+**Files**
+- `backend/catalog/tests/test_api.py` — created
+- `backend/catalog/tests/conftest.py` — changed: `api_client` fixture
+- `backend/config/tests/test_api_docs.py` — changed: removed the redundant settings test
+- `docs/daily/day-02.md` — created
+
+**How to verify**
+```bash
+cd backend
+../.venv/bin/pytest -q                              # 68 passed
+../.venv/bin/pytest -q catalog/tests/test_api.py -k query_count   # just the N+1 guards
+```
+
+**Concepts to study**
+- **`django_assert_num_queries`:** a pytest-django fixture that fails the test if the block runs a different number of
+  SQL queries. It's the automatic guard against N+1, and it only proves something if the data has **several rows with
+  different related objects**.
+- **Time-relative test data:** the API hides past shows, so tests build times from `timezone.localdate()` and `now()`.
+  Hard-coded dates are a classic "tests pass today, fail next month" bug.
+- **Regression tests:** `test_one_cancelled_show_does_not_hide_the_movie` locks in the fix from review, so a future
+  refactor to `~Q(...)` fails immediately.
+- **Checking the tests themselves (mutation testing, by hand):** break the code on purpose and confirm a test fails.
+  A test that never fails proves nothing.
+
+**Decisions and trade-offs**
+- Small `make_*` helper functions in the test file instead of factory_boy, which arrives on Day 6 as planned. They
+  use a running counter so `external_id`s never collide.
+- The older fixed-date `showtime` fixture is kept for the model tests (which don't care about past or future). All
+  API tests use relative times.
+- Tests assert on ids and exact values rather than only on counts, so a filter that returns the *wrong* rows fails,
+  not just one that returns the wrong number of rows.
+
+**Suggestions / follow-ups** (not done)
+- The fixed-date `showtime` fixture in `conftest.py` (20 Dec 2026) is fine for model tests, but anyone reusing it in an
+  API test would see it disappear after that date. Day 6's factories should default to relative times.
+
+---
+
+## D03.S1 — Accounts app, custom User, DRF auth defaults  ✅ Done
+**Date:** 2026-12-18
+
+**What was done**
+- Created the `accounts` app with a **custom `User(AbstractUser)`** (no extra fields yet), registered in the admin with
+  Django's `UserAdmin`. `AUTH_USER_MODEL = "accounts.User"`. This was the developer's choice, following Django's
+  recommendation for new projects.
+- **Reset the dev database** to switch user models: dropped and recreated `movie_monitor` (owner `movie_user`), ran all
+  migrations (`accounts.0001_initial` is new), and re-seeded with seed 42. The old superuser is gone; run
+  `createsuperuser` again.
+- DRF defaults in `REST_FRAMEWORK`: `DEFAULT_AUTHENTICATION_CLASSES = [SessionAuthentication]` (Basic auth removed) and
+  `DEFAULT_PERMISSION_CLASSES = [IsAuthenticated]`.
+- All 4 catalogue viewsets now set `permission_classes = [AllowAny]` explicitly.
+- Added 8 tests in `accounts/tests/test_setup.py`.
+
+**Files**
+- `backend/accounts/__init__.py`, `apps.py`, `models.py`, `admin.py`, `migrations/0001_initial.py`, `tests/__init__.py`,
+  `tests/test_setup.py` — created
+- `backend/config/settings.py` — changed: `accounts` app, `AUTH_USER_MODEL`, auth and permission defaults
+- `backend/catalog/views.py` — changed: explicit `AllowAny` on every viewset
+
+**How to verify**
+```bash
+cd backend
+../.venv/bin/python manage.py createsuperuser   # the old one was removed by the reset
+../.venv/bin/pytest -q                          # 76 passed
+../.venv/bin/python manage.py runserver
+# /admin/ -> "Accounts > Users" now (was "Authentication and Authorization > Users")
+# /api/cities/, /api/movies/, /api/theatres/, /api/showtimes/, /api/docs/ still work without logging in
+```
+Checked: removing `AllowAny` from `CityViewSet` made 5 tests fail (4 API tests got 403, plus the explicit-permission
+test). It was restored afterwards.
+
+**Concepts to study**
+- **Custom user model:** `AUTH_USER_MODEL` must be set before the first migration that references users. Refer to it
+  as `settings.AUTH_USER_MODEL` in ForeignKeys and with `get_user_model()` in code, never by importing `User` directly
+  from another app.
+- **Authentication vs permission:** authentication answers *who* is calling (`request.user`, from the session cookie).
+  Permission answers *may they* (`IsAuthenticated`, `AllowAny`, and later "is the owner"). DRF runs them in that order.
+- **Secure by default:** with `IsAuthenticated` as the default, forgetting `permission_classes` makes a new endpoint
+  too private (visible immediately in testing), never accidentally public.
+- **401 vs 403 in DRF:** DRF returns 401 only if the authentication class can send a `WWW-Authenticate` challenge
+  header. `SessionAuthentication` can't, so unauthenticated requests get **403**.
+
+**Decisions and trade-offs**
+- Custom `User` with no fields instead of a separate `Profile` model: zero cost now, and any future field (phone number,
+  preferred city) is a normal migration.
+- Session auth only (no tokens or JWT): the plan's choice. The browser UI shares an origin with the API (via the dev
+  proxy), so the session cookie plus CSRF works for both HTTP and, on Day 20, WebSocket.
+- drf-spectacular's schema and Swagger views stay public; they use their own `SERVE_PERMISSIONS` setting
+  (default `AllowAny`), not the DRF default.
+
+**Suggestions / follow-ups** (not done)
+- **For D03.S2:** the contract says `GET /api/auth/me/` returns **401** when logged out, but with `SessionAuthentication`
+  DRF returns **403** (see "401 vs 403" above). D03.S2 needs a small change to return 401, for example a
+  `SessionAuthentication` subclass whose `authenticate_header()` returns a value. I'll propose it in that step's plan.
+
+---
+
+## D03.S2 — Auth endpoints: csrf, register, login, logout, me  ✅ Done
+**Date:** 2026-12-18
+
+**What was done**
+- `GET /api/auth/csrf/`: sets the `csrftoken` cookie (`ensure_csrf_cookie`).
+- `POST /api/auth/register/`: creates the user with `create_user()`, after checking Django's `AUTH_PASSWORD_VALIDATORS`,
+  then **logs them in** → 201 with `{id, username, email}`.
+- `POST /api/auth/login/`: `authenticate()`, then `login()` → 200 with the user. A wrong password and an unknown user
+  get the same `"Invalid username or password."`.
+- `POST /api/auth/logout/` → 204 (safe when already logged out).
+- `GET /api/auth/me/` → the user, or **401** when logged out.
+- **401 vs 403:** added `SessionAuthenticationWith401` (`accounts/authentication.py`), which returns a `WWW-Authenticate`
+  header, so DRF answers 401 for "not logged in". It's now the default authentication class. CSRF failures and
+  permission denials stay 403.
+- **CSRF on register, login and logout:** DRF only enforces CSRF for already-authenticated sessions, so these views call
+  `check_csrf()` (DRF's own `enforce_csrf`) explicitly. This blocks "login CSRF".
+- `accounts/schema.py`: a drf-spectacular extension so the docs recognise the new auth class. Without it,
+  `--fail-on-warn` failed, which is the schema test doing its job. Registered in `AccountsConfig.ready()`.
+- The D03.S1 test now expects 401 plus the `WWW-Authenticate` header (it expected 403).
+
+**Files**
+- `backend/accounts/authentication.py` — created: `SessionAuthenticationWith401`
+- `backend/accounts/serializers.py` — created: `UserSerializer`, `RegisterSerializer`, `LoginSerializer`
+- `backend/accounts/views.py` — created: `CsrfView`, `RegisterView`, `LoginView`, `LogoutView`, `MeView`, `check_csrf()`
+- `backend/accounts/urls.py` — created
+- `backend/accounts/schema.py` — created: `SessionWith401Scheme`
+- `backend/accounts/apps.py` — changed: `ready()` imports the schema extension
+- `backend/accounts/tests/test_setup.py` — changed: 403 → 401
+- `backend/config/settings.py` — changed: default authentication class
+- `backend/config/urls.py` — changed: `include("accounts.urls")`
+
+**How to verify**
+```bash
+cd backend && ../.venv/bin/python manage.py runserver
+# in another terminal; -c/-b keep cookies in a file, like a browser would
+curl -s -c jar -b jar localhost:8000/api/auth/me/                    # 401
+curl -s -c jar -b jar localhost:8000/api/auth/csrf/                  # sets csrftoken
+TOKEN=$(awk '/csrftoken/ {print $7}' jar)
+curl -s -c jar -b jar -H "X-CSRFToken: $TOKEN" -H "Content-Type: application/json" \
+     -d '{"username":"asha","email":"asha@example.com","password":"kaveri-nights-2026"}' \
+     localhost:8000/api/auth/register/                               # 201
+curl -s -c jar -b jar localhost:8000/api/auth/me/                    # 200 {"id":..,"username":"asha",..}
+```
+(The full curl walkthrough goes in `docs/daily/day-03.md` in D03.S3.)
+Checked with `Client(enforce_csrf_checks=True)`:
+- logged-out `me` → 401 with `WWW-Authenticate`
+- register without a token → 403 "CSRF cookie not set"
+- weak password → 400 with 3 messages; password too similar to the username → 400
+- register → 201 and the session cookie is set; `me` → 200
+- logout without a token → 403, with a token → 204; then `me` → 401
+- duplicate username → 400; wrong password and unknown user → the same 400
+- login → 200; GET on login → 405; the catalogue is still public.
+
+**Concepts to study**
+- **Session login:** `login()` stores the user id in a server-side session (the `django_session` table) and sends a
+  `sessionid` cookie. On later requests, `SessionMiddleware` and `AuthenticationMiddleware` turn that cookie back into
+  `request.user`. `login()` also rotates the session id and CSRF token (protection against session fixation).
+- **CSRF (double submit):** the browser sends cookies to our site automatically, even from requests triggered by another
+  site. A CSRF attack abuses that. The defence: a POST must also send the `csrftoken` cookie's value in the
+  `X-CSRFToken` header, which another site can't read, so it can't copy it.
+- **Login CSRF:** without a CSRF check on login, a malicious page can log your browser into the attacker's account,
+  and anything you then do (or save) goes to them. That's why logged-out endpoints check CSRF too.
+- **Password hashing and validators:** `create_user()` / `set_password()` store a salted PBKDF2 hash, never the
+  password. `AUTH_PASSWORD_VALIDATORS` are Django's rules; DRF doesn't run them unless you call `validate_password()`.
+
+**Decisions and trade-offs**
+- Register logs the user in: one request instead of two for the UI. The alternative (register, then login) is
+  equally valid.
+- `APIView` classes with `@extend_schema` instead of a viewset: these are actions, not a resource with list/detail,
+  so a viewset and router would be the wrong shape.
+- A wrong password and an unknown username share one message, to avoid revealing which usernames exist. (Register's
+  "username already exists" still reveals it, which is normal and unavoidable for sign-up.)
+- `WWW-Authenticate: Session realm="api"` isn't an official scheme. Some APIs avoid sending a non-standard header and
+  override `permission_denied()` instead; the subclass is smaller and has the same effect.
+- Login attempts aren't rate-limited yet: that's Day 6 (throttling, with a stricter rate on login).
+
+**Suggestions / follow-ups** (not done)
+- Swagger UI's "Try it out" can't send the `X-CSRFToken` header by itself, so POSTs from `/api/docs/` get 403. That's
+  fine for now (the UI and curl work). It's fixable later with a small Swagger UI request interceptor.
+- Email is optional and not unique. Make it required or unique if you ever want "log in with email" or password reset.
+
+---
+
+## D03.S3 — Auth API tests and curl walkthrough  ✅ Done
+**Date:** 2026-12-18
+
+**What was done**
+- Added `accounts/tests/test_auth_api.py` with **26 tests** (34 accounts tests in total), all using
+  `APIClient(enforce_csrf_checks=True)` through a `browser` fixture.
+  - **Login:** creates a `django_session` row holding the user's id; switches to a new session id (session fixation);
+    rotates the CSRF token (the old token gets 403); wrong password and unknown user give the same message; an inactive
+    user can't log in; missing fields → 400; GET → 405.
+  - **Me:** 401 with `WWW-Authenticate` when logged out; the user's data when logged in.
+  - **CSRF:** a POST with no token or a wrong token → 403 on register, login and logout. A logged-in POST without a
+    token → 403 (the user stays logged in). A login-CSRF attempt is blocked.
+  - **Register:** 201, password hashed, logged in, password never in the response; weak password, too-similar
+    password, taken username and missing fields → 400.
+  - **Logout:** deletes the session row, then `me` → 401; logging out while logged out → 204.
+- **Checked that the tests can fail:** removing `check_csrf()` from `LoginView` failed 3 tests. It was restored.
+- Ran the curl cookie-jar walkthrough against a real dev server (port 8765, stopped afterwards): 401 → cookie →
+  403 → 201 → 200 → 204 → 401 → 200. The demo user was deleted afterwards.
+- Wrote `docs/daily/day-03.md`, including the curl walkthrough.
+
+**Files**
+- `backend/accounts/tests/test_auth_api.py` — created
+- `docs/daily/day-03.md` — created
+
+**How to verify**
+```bash
+cd backend
+../.venv/bin/pytest -q             # 102 passed
+../.venv/bin/pytest -q accounts -v # the 34 accounts tests by name
+```
+Then follow the curl walkthrough in `docs/daily/day-03.md`, section 2.
+
+**Concepts to study**
+- **`enforce_csrf_checks=True`:** without it, Django's test clients skip CSRF and every CSRF test passes, even with
+  no protection at all.
+- **Asserting on the database, not just the response:** `Session.objects.get(...).get_decoded()["_auth_user_id"]`
+  proves login really created a server-side session for the right user.
+- **`parametrize` with `ids`:** readable test names such as `[wrong password]` and `[unknown user]`.
+
+**Decisions and trade-offs**
+- The fixture is named `browser` rather than `client`, so it doesn't silently replace pytest-django's `client` fixture.
+- CSRF tests cover each POST endpoint separately (via `parametrize`). A missing check on one endpoint can't hide
+  behind the others.
+
+**Suggestions / follow-ups** (not done)
+- None.
+
+---
+
+## D04.S1 — [UI] Catalogue pages  ✅ Done
+**Built:** Vite + React 19 + React Router 8 app in `frontend/`, with a dev proxy for `/api` and `/ws` to Django
+(`changeOrigin: false`, so Django's CSRF Origin check passes; the target is overridable with `BACKEND_URL`).
+Pages: city picker, movies in a city (title search in the URL, plus the city's theatres), movie showtimes (grouped by
+date then theatre, status badges, city/date/format filters in the URL), theatre page (grouped by date then movie).
+A "Synthetic data" label is in the header. Node.js 26 was installed with Homebrew.
+Showtimes have no language filter yet: the API doesn't support `?language=` until the Day 2 Own-it task.
+**Files:** `frontend/package.json`, `vite.config.js`, `src/main.jsx`, `src/api.js`, `src/format.js`, `src/useApi.js`,
+`src/components/*`, `src/pages/*`, `src/styles.css`.
+**Run:** `cd backend && ../.venv/bin/python manage.py runserver` and, in a second terminal,
+`cd frontend && npm install && npm run dev` → http://localhost:5173
+
+---
+
+## D04.S2 — [UI] Login, register, logout  ✅ Done
+**Built:** login and register forms that show the API's field and form errors; logout. The header shows the current
+user (from `/api/auth/me/`), with log in / register links when logged out. `<RequireAuth>` sends logged-out visitors to
+`/login?next=…` and returns them afterwards (only same-site `next` paths are allowed). `/account` is the first
+protected page. `apiPost()` sends the `X-CSRFToken` header, fetching `/api/auth/csrf/` first if needed and re-reading
+the cookie each time (Django rotates it at login). Wrote `docs/daily/day-04.md`.
+**Files:** `frontend/src/auth.jsx`, `src/api.js` (`apiPost`), `src/components/Layout.jsx`, `src/components/FormErrors.jsx`,
+`src/pages/LoginPage.jsx`, `src/pages/RegisterPage.jsx`, `src/pages/AccountPage.jsx`, `src/main.jsx`, `src/styles.css`.
+**Run:** as in D04.S1 → http://localhost:5173/login

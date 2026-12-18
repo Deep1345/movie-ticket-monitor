@@ -14,10 +14,17 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+from rest_framework.test import APIClient
 
 from catalog.models import City, Movie, Showtime, Theatre
 
 IST = ZoneInfo("Asia/Kolkata")
+
+
+@pytest.fixture
+def api_client():
+    """DRF's test client. It sends requests to the API without running a real server."""
+    return APIClient()
 
 
 @pytest.fixture

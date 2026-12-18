@@ -44,8 +44,17 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    # Third-party apps
+    "rest_framework",  # Django REST Framework: builds the JSON API
+    "django_filters",  # lets API URLs filter lists, e.g. /api/movies/?language=Hindi
+    "drf_spectacular",  # generates the OpenAPI schema and the Swagger UI docs page
+    # Our apps
+    "accounts.apps.AccountsConfig",
     "catalog.apps.CatalogConfig",
 ]
+
+# Use our own User model (accounts/models.py) instead of Django's built-in one.
+AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
@@ -135,3 +144,48 @@ STATIC_URL = "static/"
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+
+# Django REST Framework
+# https://www.django-rest-framework.org/api-guide/settings/
+# These are defaults for every API view. A single view can still override any of them.
+
+REST_FRAMEWORK = {
+    # Who is making the request? Read it from Django's session cookie (set at login).
+    # DRF's default also allows HTTP Basic auth (a password on every request); we don't want that.
+    # Our subclass returns 401 (not 403) when logged out; see accounts/authentication.py.
+    "DEFAULT_AUTHENTICATION_CLASSES": ["accounts.authentication.SessionAuthenticationWith401"],
+    # Is this request allowed? By default: only for logged-in users. Every new endpoint is
+    # private unless its view explicitly says otherwise (the public catalogue uses AllowAny).
+    # Safe by default: forgetting a permission makes an endpoint too private, never too public.
+    "DEFAULT_PERMISSION_CLASSES": ["rest_framework.permissions.IsAuthenticated"],
+    # Lists are split into pages of 20: /api/movies/?page=2. Each response says the total
+    # "count" and gives "next"/"previous" links, so a client never loads thousands of rows at once.
+    "DEFAULT_PAGINATION_CLASS": "rest_framework.pagination.PageNumberPagination",
+    "PAGE_SIZE": 20,
+    # Every view can declare filterset_fields / filterset_class, and django-filter turns the
+    # URL's query parameters into .filter(...) calls on the queryset.
+    "DEFAULT_FILTER_BACKENDS": ["django_filters.rest_framework.DjangoFilterBackend"],
+    # Only JSON. DRF's "browsable API" would serve HTML pages; our UI is separate, and
+    # Swagger UI (/api/docs/) is where you explore the API by hand.
+    "DEFAULT_RENDERER_CLASSES": ["rest_framework.renderers.JSONRenderer"],
+    # drf-spectacular reads every view and serializer to describe the API in the schema.
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # By default DRF treats ?format=... as "choose the response format" (e.g. ?format=json).
+    # Our API uses ?format= as a showtime filter (?format=IMAX_2D), as the API contract says,
+    # so that DRF feature is switched off. Clients choose a format with the Accept header instead.
+    "URL_FORMAT_OVERRIDE": None,
+}
+
+# drf-spectacular: the OpenAPI schema at /api/schema/ and Swagger UI at /api/docs/
+# https://drf-spectacular.readthedocs.io/en/latest/settings.html
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Movie Ticket Monitoring API",
+    "DESCRIPTION": (
+        "Cities, movies, theatres and showtimes for Indian cinemas, plus watchlists and alerts. "
+        "All data is synthetic."
+    ),
+    "VERSION": "0.1.0",
+    # Don't list the schema endpoint itself inside the schema.
+    "SERVE_INCLUDE_SCHEMA": False,
+}
