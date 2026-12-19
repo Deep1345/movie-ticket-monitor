@@ -49,6 +49,7 @@ INSTALLED_APPS = [
     "django_filters",  # lets API URLs filter lists, e.g. /api/movies/?language=Hindi
     "drf_spectacular",  # generates the OpenAPI schema and the Swagger UI docs page
     # Our apps
+    "core.apps.CoreConfig",
     "accounts.apps.AccountsConfig",
     "catalog.apps.CatalogConfig",
 ]
@@ -65,6 +66,11 @@ MIDDLEWARE = [
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]
+
+if DEBUG:
+    # Development only: count and time the SQL queries of every request (see core/middleware.py).
+    # It goes first in the list so it wraps everything else, including session and user lookups.
+    MIDDLEWARE.insert(0, "core.middleware.QueryCountMiddleware")
 
 ROOT_URLCONF = "config.urls"
 
@@ -188,4 +194,35 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     # Don't list the schema endpoint itself inside the schema.
     "SERVE_INCLUDE_SCHEMA": False,
+}
+
+
+# Logging
+# https://docs.djangoproject.com/en/5.2/topics/logging/
+# Log records go to "loggers" (named after the code that writes them, e.g. "core.queries").
+# Loggers pass records to "handlers" (here: the terminal), which format them with a "formatter".
+
+# Print every SQL statement Django runs. Very noisy, so off unless LOG_SQL=True in .env.
+# (Django only emits these records when DEBUG is True.)
+LOG_SQL = env.bool("LOG_SQL", default=False)
+
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,  # keep Django's own loggers working
+    "formatters": {
+        "simple": {"format": "{levelname} {name}: {message}", "style": "{"},
+    },
+    "handlers": {
+        "console": {"class": "logging.StreamHandler", "formatter": "simple"},
+    },
+    "loggers": {
+        # One line per request with its query count (core/middleware.py).
+        "core.queries": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        # Every SQL statement with its duration, when LOG_SQL is on.
+        "django.db.backends": {
+            "handlers": ["console"],
+            "level": "DEBUG" if LOG_SQL else "WARNING",
+            "propagate": False,
+        },
+    },
 }

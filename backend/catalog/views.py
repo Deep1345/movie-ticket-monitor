@@ -7,18 +7,24 @@ The catalogue is public: every viewset sets permission_classes = [AllowAny] expl
 the project default (settings.REST_FRAMEWORK) is IsAuthenticated, meaning "logged-in users only".
 """
 
+from django.db.models import Count, Q
 from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, mixins, viewsets
 from rest_framework.permissions import AllowAny
 
-from .filters import MovieFilter, ShowtimeFilter, TheatreFilter
+from .filters import SHOWING_STATUSES, MovieFilter, ShowtimeFilter, TheatreFilter
 from .models import City, Movie, Showtime, Theatre
-from .serializers import CitySerializer, MovieSerializer, ShowtimeSerializer, TheatreSerializer
+from .serializers import (
+    CityWithCountsSerializer,
+    MovieSerializer,
+    ShowtimeSerializer,
+    TheatreSerializer,
+)
 
 
 class CityViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
-    """GET /api/cities/ — all cities.
+    """GET /api/cities/ — all cities, each with its number of movies showing and theatres.
 
     Built from a mixin instead of ReadOnlyModelViewSet because the API contract only has a list
     endpoint for cities (no /api/cities/{id}/). ListModelMixin adds just the `list` action.
@@ -27,7 +33,41 @@ class CityViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
     permission_classes = [AllowAny]  # public: no login needed
 
     queryset = City.objects.all()
-    serializer_class = CitySerializer
+    serializer_class = CityWithCountsSerializer
+
+    def get_queryset(self):
+        """Cities with two counts, computed by PostgreSQL in the same query (GROUP BY city).
+
+        annotate() adds a calculated value to *each row*: here, each city gets movie_count and
+        theatre_count. (aggregate() would instead return ONE value for the whole table, e.g.
+        "total theatres in all cities", as a dict rather than rows.)
+
+        Why distinct=True on both counts: two annotations that follow relations make Django JOIN
+        city -> theatres -> showtimes. Each city row is repeated once per theatre-showtime pair,
+        so a plain Count("theatres") would count every theatre once per showtime it has.
+        distinct=True counts each theatre (and each movie) only once per city.
+
+        Lives in get_queryset() (not the class attribute) because "upcoming" uses timezone.now(),
+        which must be the time of this request, not the time the server started.
+        """
+        # Q(...) objects are conditions you can combine with & (and), | (or), ~ (not). Here they
+        # restrict which joined showtimes count towards movie_count, the same rule as the
+        # /api/movies/?city= filter: upcoming and not cancelled.
+        showing = Q(theatres__showtimes__start_time__gte=timezone.now()) & Q(
+            theatres__showtimes__status__in=SHOWING_STATUSES
+        )
+        return (
+            super()
+            .get_queryset()
+            .annotate(
+                movie_count=Count("theatres__showtimes__movie", distinct=True, filter=showing),
+                theatre_count=Count("theatres", distinct=True),
+            )
+            # Explicit order: Django does NOT apply Meta.ordering to a query that GROUPs BY
+            # (as annotate with Count does). Without this, PostgreSQL returns any order, and
+            # pagination could show a city twice or skip one between pages.
+            .order_by("name")
+        )
 
 
 class MovieViewSet(viewsets.ReadOnlyModelViewSet):

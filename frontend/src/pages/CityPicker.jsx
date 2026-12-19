@@ -8,6 +8,9 @@ import { useApi } from "../useApi.js";
 // Decoration only: a landmark emoji per known city, a film reel for any other.
 const CITY_EMOJI = { bengaluru: "🌳", mumbai: "🌊", delhi: "🕌", chennai: "🛕", hyderabad: "🏰" };
 
+// "1 movie", "12 movies".
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
 export default function CityPicker() {
   const { data: cities, error, loading } = useApi(() => apiGetAll("/api/cities/"), []);
 
@@ -38,7 +41,14 @@ export default function CityPicker() {
           {cities.map((city) => (
             <Link key={city.id} to={`/cities/${city.slug}`} className="city-card">
               <span className="city-emoji">{CITY_EMOJI[city.slug] ?? "🎬"}</span>
-              <span className="city-name">{city.name}</span>
+              <span className="city-text">
+                <span className="city-name">{city.name}</span>
+                {/* Counts come from the API (annotated per city), one per line. */}
+                <span className="city-meta">
+                  <span>{plural(city.movie_count, "movie")}</span>
+                  <span>{plural(city.theatre_count, "theatre")}</span>
+                </span>
+              </span>
               <ChevronRightIcon className="icon city-arrow" />
             </Link>
           ))}

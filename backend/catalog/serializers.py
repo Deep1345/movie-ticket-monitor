@@ -21,6 +21,23 @@ class CitySerializer(serializers.ModelSerializer):
         fields = ["id", "name", "slug"]
 
 
+class CityWithCountsSerializer(CitySerializer):
+    """A city plus counts, for /api/cities/: {..., "movie_count": 12, "theatre_count": 6}.
+
+    The counts are not model fields. CityViewSet.get_queryset() calculates them with annotate(),
+    so each City object arrives with .movie_count and .theatre_count already set. A separate class
+    keeps CitySerializer (nested inside theatres) free of fields its queryset doesn't provide.
+    """
+
+    movie_count = serializers.IntegerField(
+        read_only=True, help_text="Movies with an upcoming, non-cancelled showtime in this city."
+    )
+    theatre_count = serializers.IntegerField(read_only=True, help_text="Theatres in this city.")
+
+    class Meta(CitySerializer.Meta):
+        fields = [*CitySerializer.Meta.fields, "movie_count", "theatre_count"]
+
+
 class MovieSerializer(serializers.ModelSerializer):
     """A movie with its basic details. `certificate` is the short code, e.g. "UA"."""
 

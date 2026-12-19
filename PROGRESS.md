@@ -1,5 +1,5 @@
 # Progress
-**Current day:** 4   **Last completed step:** D04.S2   **Next step:** D05.S1
+**Current day:** 5 (complete)   **Last completed step:** D05.S3   **Next step:** D06.S1
 
 ---
 
@@ -867,3 +867,193 @@ the cookie each time (Django rotates it at login). Wrote `docs/daily/day-04.md`.
 (new), `src/components/{Layout,Status,Filters,ShowtimeChip}.jsx`, `src/pages/*`.
 **Run:** as in D04.S1 → http://localhost:5173 (sun/moon button top-right switches the theme)
 
+---
+
+## D05.S1 — Query logging in development; the N+1 problem shown and fixed  ✅ Done
+**Date:** 2026-12-19
+
+**What was done**
+- Created the `core` app (the plan's home for shared utilities) with `QueryCountMiddleware` (`core/middleware.py`):
+  - It counts and times every SQL query of a request with `connection.execute_wrapper()`.
+  - It logs `GET /api/showtimes/?city=delhi 200 | 2 queries in 18.1 ms` (logger `core.queries`), and logs a **WARNING**
+    with an N+1 hint above 10 queries.
+  - It adds an `X-Query-Count` response header.
+  - It's installed **only when `DEBUG` is true**, first in `MIDDLEWARE`.
+- Added `LOGGING` to settings: `core.queries` at INFO to the terminal, and `django.db.backends` (every SQL statement with
+  its duration) at DEBUG only when `LOG_SQL=True`. Added `LOG_SQL=False` to `.env.example`.
+- `catalog/tests/test_n_plus_one.py` shows the problem on purpose:
+  - Serializing showtimes from `Showtime.objects.all()` costs exactly **1 + 3N** queries: **16 for 5 rows, 31 for 10**.
+  - The API's `select_related("movie", "theatre__city")` queryset costs **1** for both.
+  - The two return identical data, and the SQL contains 3 `INNER JOIN`s.
+- `core/tests/test_middleware.py` (4 tests): the count header, one log line per request, the N+1 warning, and no
+  leaking of queries after the request ends.
+
+**The N+1 problem, and why `select_related` fixes it**
+- `ShowtimeSerializer` reads `showtime.movie`, `showtime.theatre` and `showtime.theatre.city`. Those are foreign keys:
+  the showtime row only holds `movie_id` and `theatre_id`.
+- With a plain `Showtime.objects.all()`, Django loads only the showtime columns. The first time each row's `.movie` is
+  read, Django runs `SELECT ... FROM catalog_movie WHERE id = %s`. The same happens for `.theatre`, and then for
+  `.theatre.city`. That's **1** query for the list **+ 3 per row**. 20 rows per page = 61 queries, and every query is a
+  network round trip to PostgreSQL. It grows with the data, which is why it often goes unnoticed with 3 rows on a laptop.
+- `select_related("movie", "theatre__city")` tells Django to add `INNER JOIN catalog_movie`, `INNER JOIN catalog_theatre`
+  and `INNER JOIN catalog_city` to the **same** query, and to build the related objects from those extra columns. Reading
+  `.movie` later costs nothing because the object is already attached.
+- `prefetch_related` is the other tool: it runs **one extra query per relation** (`WHERE id IN (...)`) and joins the
+  results in Python. Use it for *many*-valued relations (a movie's showtimes, many-to-many). `select_related` only works
+  for single-valued ones (ForeignKey, OneToOne).
+
+**Files**
+- `backend/core/__init__.py`, `apps.py`, `middleware.py`, `tests/__init__.py`, `tests/test_middleware.py` — created
+- `backend/catalog/tests/test_n_plus_one.py` — created
+- `backend/config/settings.py` — changed: `core` app, middleware when DEBUG, `LOG_SQL`, `LOGGING`
+- `.env.example` — changed: `LOG_SQL`
+
+**How to verify**
+```bash
+cd backend
+../.venv/bin/pytest catalog/tests/test_n_plus_one.py -v -s   # prints 16 / 31 queries vs 1 / 1
+../.venv/bin/pytest -q                                       # 112 passed
+../.venv/bin/python manage.py runserver                      # then browse the UI; watch the terminal:
+#   INFO core.queries: GET /api/showtimes/?movie=2&city=bengaluru 200 | 2 queries in 6.0 ms
+LOG_SQL=True ../.venv/bin/python manage.py runserver         # also prints every SQL statement
+```
+Checked live: cities, showtimes and theatres all logged 2 queries; logged-out `me` logged 0 (no session cookie means
+nothing to look up); the `X-Query-Count: 2` header is present; `LOG_SQL=True` printed the `COUNT(*)` and the JOINed SELECT.
+
+**Concepts to study**
+- **N+1 queries:** lazy loading of related objects, one query per row. Detect it with query counts; fix it with
+  `select_related` (FK/one-to-one → JOIN) or `prefetch_related` (many-valued → one `IN` query per relation).
+- **Middleware:** a callable wrapping every request and response. Order matters: the first in the list is outermost.
+- **`connection.execute_wrapper()`:** Django's hook around every SQL statement, for counting, timing or blocking queries.
+  It works even with `DEBUG=False`, unlike `connection.queries`.
+- **QuerySet caching:** a QuerySet stores its rows after the first evaluation. A class-level `queryset = ...` is one
+  shared object, so always use `.all()` (or `get_queryset()`) to get a fresh one. This bit the first version of
+  today's test, which got 0 queries and another test's rows.
+
+**Decisions and trade-offs**
+- `execute_wrapper` instead of reading `connection.queries`: it needs no `DEBUG`, gives exact per-request scope, and also
+  times queries.
+- Middleware only in `DEBUG`: wrapping every query has a small cost and the logs are noisy, so production would use real
+  monitoring (APM, `pg_stat_statements`) instead.
+- Warning threshold of 10 queries: our endpoints use 2 (COUNT + SELECT) plus up to 2 for session and user, so >10 almost
+  certainly means N+1. Adjust `SUSPICIOUS_QUERY_COUNT` if it gets noisy.
+- Only the `default` database connection is counted. That's all this project has.
+
+**Suggestions / follow-ups** (not done)
+- Day 13 replaces this plain-text logging with structured JSON logs and a request ID. This middleware can then include
+  that ID in its log line.
+
+---
+
+## D05.S2 — Movie and theatre counts on `/api/cities/` (annotate, Q, F)  ✅ Done
+**Date:** 2026-12-19
+
+**What was done**
+- `CityViewSet.get_queryset()` annotates each city with:
+  - `theatre_count = Count("theatres", distinct=True)`
+  - `movie_count = Count("theatres__showtimes__movie", distinct=True, filter=Q(upcoming) & Q(not cancelled))`. This is
+    the same rule as `/api/movies/?city=`, and a test checks the two agree.
+- Added `.order_by("name")`, because Django skips `Meta.ordering` on GROUP BY queries. The first run caught this:
+  Mumbai came before Bengaluru, and DRF warned "unordered object_list".
+- New `CityWithCountsSerializer` adds `movie_count` and `theatre_count`. The plain `CitySerializer` (nested inside
+  theatres) stays as it was.
+- Still **2 queries** for the whole list (COUNT + one SELECT ... GROUP BY), and a test checks that.
+- `catalog/tests/test_city_counts.py` (9 tests): counts, past/cancelled ignored, matches the movies filter, query
+  count, ordering, **distinct inflation shown on purpose** (wrong: 4 and 5, right: 2 and 3), **annotate vs aggregate**,
+  **Q** (OR and NOT), **F** (dubbed shows: the showtime's language differs from the movie's).
+- UI: each city card shows "12 movies / 6 theatres".
+
+**annotate vs aggregate**
+- `annotate()` adds a calculated value **to every row** and you still get a queryset of objects:
+  `City.objects.annotate(n=Count("theatres"))` gives each city a `.n`. It becomes `GROUP BY city`.
+- `aggregate()` collapses the **whole queryset into one dict**: `City.objects.aggregate(n=Count("theatres"))` gives
+  `{"n": 30}`. No GROUP BY; it's the end of the chain.
+
+**Why `distinct=True`**
+Two counts across relations make Django JOIN city → theatre → showtime. One city becomes many rows (one per showtime),
+so a plain `Count("theatres")` counts **joined rows**, not theatres. `distinct=True` produces `COUNT(DISTINCT ...)`.
+
+**Q and F**
+- `Q(...)` is a condition object: combine with `&`, `|`, `~`. Used here as `Count(..., filter=Q(...))`, which turns
+  into SQL `COUNT(...) FILTER (WHERE ...)`.
+- `F("field")` refers to a column **of the same row** inside SQL, e.g. `exclude(language=F("movie__language"))`. Also
+  used for safe in-database updates like `update(seats_left=F("seats_left") - 1)` (Day 8 territory).
+
+**Files**
+- `backend/catalog/views.py`, `serializers.py`, `tests/test_api.py` — changed
+- `backend/catalog/tests/test_city_counts.py` — created
+- `frontend/src/pages/CityPicker.jsx`, `src/styles.css` — city card counts
+
+**How to verify**
+```bash
+cd backend && ../.venv/bin/pytest -q                # 121 passed
+curl -s localhost:8000/api/cities/ | python3 -m json.tool   # movie_count / theatre_count per city
+```
+Checked live: every seeded city shows 12 movies / 6 theatres (the seed spreads all movies across all cities).
+
+**Decisions and trade-offs**
+- Counting in SQL, not in Python (`len(city.theatres.all())`), avoids loading every theatre and showtime.
+- A separate serializer instead of making `CitySerializer` read optional attributes: explicit and schema-accurate.
+- The double JOIN with DISTINCT is fine at 30 theatres and 1,680 shows. At large scale, two `Subquery` counts avoid the
+  row multiplication entirely. Worth knowing, not needed yet.
+
+---
+
+## D05.S3 — `explain_query` command; plans with and without the Day 1 index  ✅ Done
+**Date:** 2026-12-19
+
+**What was done**
+- `catalog/query_plans.py` (reusable from `manage.py shell`):
+  - `showtime_list_queryset(**filters)` builds the exact `/api/showtimes/` query (the viewset queryset +
+    `ShowtimeFilter` + `LIMIT 20`).
+  - `explain(qs)` runs `EXPLAIN (ANALYZE, BUFFERS)` via Django's `QuerySet.explain()`.
+  - `indexes_dropped(names)` drops indexes inside a transaction that is always rolled back.
+  - `DAY1_INDEXES` is read from `Showtime.Meta.indexes`.
+- `manage.py explain_query` with `--movie/--theatre/--city/--date`, `--without-index`, `--drop-index NAME`
+  (repeatable, validated against `pg_indexes`), `--compare`, and `--no-analyze`. With no filter it uses the first
+  movie with shows.
+- `catalog/tests/test_explain_query.py` (12 tests): the plan is printed, `LIMIT 20`, ANALYZE vs estimates only,
+  filters applied, compare, errors (unknown index, bad date, empty DB), and **indexes restored after a run and after
+  an exception**.
+- Mutation check: removing `set_rollback(True)` failed `test_without_index_drops_them_only_for_the_run`; restored.
+- `docs/daily/day-05.md` written, with a "How to read a query plan" section.
+
+**Results (real data)**
+- Seed (1,680 shows):
+  - With the index: `Index Scan using showtime_movie_start_idx`, 25 rows read, 69 pages, 0.84 ms.
+  - Without it: Bitmap scan on the FK `movie_id` index, 140 rows, 23 removed by filter, a sort of 117, 18 pages,
+    0.52 ms.
+  - At this size the index doesn't help.
+- Experiment with ~304,000 shows (inserted inside a rolled-back transaction):
+  - With the index: **0.09 ms, 58 pages**.
+  - Without it: **12.5 ms, 2,041 pages**.
+- Conclusion: the index's cost stays flat as data grows; judge indexes by rows read and sorts, not by ms on tiny data.
+- The real dev DB was checked afterwards: all 6 showtime indexes present, 1,680 rows.
+
+**Files**
+- `backend/catalog/query_plans.py`, `management/commands/explain_query.py`, `tests/test_explain_query.py` — created
+- `docs/daily/day-05.md` — created
+
+**How to verify**
+```bash
+cd backend
+../.venv/bin/python manage.py explain_query --compare
+../.venv/bin/python manage.py explain_query --movie 2 --city bengaluru --without-index
+../.venv/bin/pytest -q          # 133 passed
+```
+
+**Concepts to study**
+- Reading plans: scan types, Index Cond vs Filter, join types, cost vs actual, loops, buffers.
+- Composite index column order: `(movie_id, start_time)` serves `movie_id = X AND start_time >= Y ORDER BY
+  start_time`. The reverse order wouldn't.
+- Transactional DDL in PostgreSQL.
+
+**Decisions and trade-offs**
+- `BUFFERS` added to `ANALYZE`: pages touched is a steadier measure than milliseconds on a warm laptop.
+- Dropping indexes takes a lock on the table until the rollback. That's fine on a dev DB, and documented in the
+  helper's docstring.
+
+**Suggestions / follow-ups** (not done)
+- The FK index `catalog_showtime_movie_id_b429db24` is **redundant**: the composite `(movie_id, start_time)` index
+  starts with `movie_id`, so it can answer anything the single-column one can. The same goes for `theatre_id`.
+  Removing them (`db_index=False` on the FKs + migration) saves write cost and disk. **Your call**; I haven't changed it.

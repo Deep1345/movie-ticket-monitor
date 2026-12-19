@@ -107,6 +107,8 @@ def test_cities_list(api_client):
         "id": body["results"][0]["id"],
         "name": "Bengaluru",
         "slug": "bengaluru",
+        "movie_count": 0,
+        "theatre_count": 0,
     }
     assert body["results"][1]["slug"] == "mumbai"
 
