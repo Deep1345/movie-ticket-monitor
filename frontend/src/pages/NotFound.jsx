@@ -1,12 +1,11 @@
 import { Link } from "react-router";
 
+import { Empty } from "../components/Status.jsx";
+
 export default function NotFound() {
   return (
-    <>
-      <h1>Page not found</h1>
-      <p>
-        <Link to="/">Back to cities</Link>
-      </p>
-    </>
+    <Empty icon="🎬" title="This scene was cut">
+      The page you're looking for doesn't exist. <Link to="/">Back to cities</Link>
+    </Empty>
   );
 }

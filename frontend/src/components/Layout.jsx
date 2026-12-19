@@ -1,23 +1,37 @@
-import { Link, Outlet, useLocation, useNavigate } from "react-router";
+import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { useAuth } from "../auth.jsx";
+import { useTheme } from "../theme.js";
+import { LogOutIcon, MoonIcon, SunIcon } from "./Icons.jsx";
+
+function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  const next = theme === "dark" ? "light" : "dark";
+  return (
+    <button type="button" className="icon-button" onClick={toggle} aria-label={`Switch to ${next} theme`} title={`Switch to ${next} theme`}>
+      {theme === "dark" ? <SunIcon /> : <MoonIcon />}
+    </button>
+  );
+}
 
 function UserMenu() {
   const { user, loading, logout } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  if (loading) return null;
+  if (loading) return <div className="user-menu-placeholder" />;
   if (!user) {
     const onAuthPage = ["/login", "/register"].includes(location.pathname);
     const next = onAuthPage ? "" : `?next=${encodeURIComponent(location.pathname + location.search)}`;
     return (
-      <nav className="user-menu">
-        <Link to={`/login${next}`}>Log in</Link>
-        <Link to={`/register${next}`} className="button small">
-          Register
+      <div className="user-menu">
+        <Link to={`/login${next}`} className="button button-ghost">
+          Log in
         </Link>
-      </nav>
+        <Link to={`/register${next}`} className="button">
+          Sign up
+        </Link>
+      </div>
     );
   }
 
@@ -27,32 +41,45 @@ function UserMenu() {
   }
 
   return (
-    <nav className="user-menu">
-      <Link to="/account">👤 {user.username}</Link>
-      <button type="button" className="link-button" onClick={handleLogout}>
-        Log out
+    <div className="user-menu">
+      <NavLink to="/account" className="user-chip">
+        <span className="avatar">{user.username.slice(0, 1).toUpperCase()}</span>
+        <span className="user-name">{user.username}</span>
+      </NavLink>
+      <button type="button" className="icon-button" onClick={handleLogout} aria-label="Log out" title="Log out">
+        <LogOutIcon />
       </button>
-    </nav>
+    </div>
   );
 }
 
 export default function Layout() {
+  const location = useLocation();
   return (
     <>
       <header className="site-header">
-        <div className="header-left">
+        <div className="header-inner">
           <Link to="/" className="brand">
-            🎬 Movie Ticket Monitor
+            <span className="brand-mark">▶</span>
+            <span className="brand-text">
+              Ticket<strong>Monitor</strong>
+            </span>
           </Link>
           <span className="synthetic-label" title="All cinemas, movies and showtimes are generated test data">
             Synthetic data
           </span>
+          <div className="header-spacer" />
+          <ThemeToggle />
+          <UserMenu />
         </div>
-        <UserMenu />
       </header>
-      <main className="page">
+      {/* key = path, so each page fades in when you navigate */}
+      <main className="page" key={location.pathname}>
         <Outlet />
       </main>
+      <footer className="site-footer">
+        All movies, theatres and showtimes are synthetic test data · Built for learning Django, DRF & React
+      </footer>
     </>
   );
 }

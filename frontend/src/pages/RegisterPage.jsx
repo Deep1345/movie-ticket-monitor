@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 
 import { useAuth } from "../auth.jsx";
+import AuthShell from "../components/AuthShell.jsx";
 import { FieldErrors, errorsFrom } from "../components/FormErrors.jsx";
 import { safeNext } from "./LoginPage.jsx";
 
@@ -33,8 +34,8 @@ export default function RegisterPage() {
   }
 
   return (
+    <AuthShell title="Create your account" subtitle="It takes ten seconds. No spam, ever.">
     <form className="auth-form" onSubmit={submit}>
-      <h1>Create an account</h1>
       <FieldErrors messages={errors._form} />
       <label className="field">
         Username
@@ -57,12 +58,13 @@ export default function RegisterPage() {
         />
         <FieldErrors messages={errors.password} />
       </label>
-      <button className="button" type="submit" disabled={busy}>
+      <button className="button button-block" type="submit" disabled={busy}>
         {busy ? "Creating account…" : "Register"}
       </button>
       <p className="muted small">
         Already have an account? <Link to={`/login${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`}>Log in</Link>
       </p>
     </form>
+    </AuthShell>
   );
 }

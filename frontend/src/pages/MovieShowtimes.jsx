@@ -2,8 +2,10 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { apiGet, apiGetAll, query } from "../api.js";
 import { DateChips, FormatSelect, useParamSetter } from "../components/Filters.jsx";
+import { ClockIcon, PinIcon } from "../components/Icons.jsx";
+import Poster, { posterVars } from "../components/Poster.jsx";
 import ShowtimeChip from "../components/ShowtimeChip.jsx";
-import { Empty, ErrorMessage, Loading } from "../components/Status.jsx";
+import { Empty, ErrorMessage, RowsSkeleton, StatusLegend } from "../components/Status.jsx";
 import { dayKey, formatDay, formatRuntime, groupBy } from "../format.js";
 import { useApi } from "../useApi.js";
 
@@ -23,34 +25,52 @@ export default function MovieShowtimes() {
   );
 
   if (movie.error) return <ErrorMessage error={movie.error} />;
-  const cityName = cities.data?.find((c) => c.slug === city)?.name;
+  const cityName = (slug) => cities.data?.find((c) => c.slug === slug)?.name ?? slug;
+  const m = movie.data;
 
   return (
     <>
-      <p className="crumbs">
+      <nav className="crumbs">
         <Link to="/">Cities</Link>
         {city && (
           <>
-            {" / "}
-            <Link to={`/cities/${city}`}>{cityName ?? city}</Link>
+            <span>/</span>
+            <Link to={`/cities/${city}`}>{cityName(city)}</Link>
           </>
         )}
-        {" / "}
-        {movie.data?.title ?? "…"}
-      </p>
-      {movie.data && (
-        <div className="movie-header">
-          <h1>{movie.data.title}</h1>
-          <p className="muted">
-            {movie.data.language} · {movie.data.certificate} · {formatRuntime(movie.data.runtime_minutes)} ·
-            released {movie.data.release_date}
-          </p>
-        </div>
-      )}
+        <span>/</span>
+        <span>{m?.title ?? "…"}</span>
+      </nav>
 
-      <div className="filters">
-        <label className="field">
-          City
+      <section className="movie-hero" style={m ? posterVars(m.title) : undefined}>
+        <div className="hero-backdrop" />
+        {m ? (
+          <div className="movie-hero-content">
+            <Poster title={m.title} certificate={m.certificate} language={m.language} size="lg" />
+            <div className="movie-hero-text">
+              <h1>{m.title}</h1>
+              <div className="pills">
+                <span className="pill pill-strong">{m.certificate}</span>
+                <span className="pill">{m.language}</span>
+                <span className="pill">
+                  <ClockIcon size={14} /> {formatRuntime(m.runtime_minutes)}
+                </span>
+                <span className="pill">Released {m.release_date}</span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="movie-hero-content">
+            <div className="skeleton skeleton-poster-lg" />
+          </div>
+        )}
+      </section>
+
+      <div className="toolbar">
+        <label className="select-field">
+          <span>
+            <PinIcon size={13} /> City
+          </span>
           <select value={city} onChange={(event) => setParam("city")(event.target.value)}>
             <option value="">All cities</option>
             {cities.data?.map((c) => (
@@ -61,24 +81,30 @@ export default function MovieShowtimes() {
           </select>
         </label>
         <FormatSelect value={format} onChange={setParam("format")} />
+        <StatusLegend />
       </div>
       <DateChips value={date} onChange={setParam("date")} />
 
-      {showtimes.loading && <Loading />}
+      {showtimes.loading && !showtimes.data && <RowsSkeleton />}
       {showtimes.error && <ErrorMessage error={showtimes.error} />}
-      {showtimes.data && showtimes.data.length === 0 && <Empty>No upcoming showtimes match these filters.</Empty>}
+      {showtimes.data && showtimes.data.length === 0 && (
+        <Empty icon="🎟️" title="No upcoming shows">
+          Try another date, format or city.
+        </Empty>
+      )}
       {showtimes.data &&
         groupBy(showtimes.data, (s) => dayKey(s.start_time)).map(([day, dayShows]) => (
-          <section key={day} className="day">
-            <h2>{formatDay(day)}</h2>
+          <section key={day} className="day-section">
+            <h2 className="day-title">{formatDay(day)}</h2>
             {groupBy(dayShows, (s) => s.theatre.id).map(([theatreId, shows]) => (
-              <div key={theatreId} className="theatre-row">
-                <div className="theatre-name">
-                  <Link to={`/theatres/${theatreId}`}>{shows[0].theatre.name}</Link>
-                  <span className="muted small">
-                    {" "}
-                    · {shows[0].theatre.area}
-                    {!city && `, ${cities.data?.find((c) => c.slug === shows[0].theatre.city)?.name ?? shows[0].theatre.city}`}
+              <div key={theatreId} className="venue-card">
+                <div className="venue-info">
+                  <Link to={`/theatres/${theatreId}`} className="venue-name">
+                    {shows[0].theatre.name}
+                  </Link>
+                  <span className="venue-area">
+                    <PinIcon size={13} /> {shows[0].theatre.area}
+                    {!city && `, ${cityName(shows[0].theatre.city)}`}
                   </span>
                 </div>
                 <div className="showtimes">

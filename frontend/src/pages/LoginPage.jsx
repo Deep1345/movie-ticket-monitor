@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router";
 
 import { useAuth } from "../auth.jsx";
+import AuthShell from "../components/AuthShell.jsx";
 import { FieldErrors, errorsFrom } from "../components/FormErrors.jsx";
 
 // Only follow "next" links inside this site (never to another website).
@@ -37,8 +38,8 @@ export default function LoginPage() {
   }
 
   return (
+    <AuthShell title="Welcome back" subtitle="Log in to manage your watchlists and alerts.">
     <form className="auth-form" onSubmit={submit}>
-      <h1>Log in</h1>
       <FieldErrors messages={errors._form} />
       <label className="field">
         Username
@@ -56,12 +57,13 @@ export default function LoginPage() {
         />
         <FieldErrors messages={errors.password} />
       </label>
-      <button className="button" type="submit" disabled={busy}>
+      <button className="button button-block" type="submit" disabled={busy}>
         {busy ? "Logging in…" : "Log in"}
       </button>
       <p className="muted small">
         No account? <Link to={`/register${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`}>Register</Link>
       </p>
     </form>
+    </AuthShell>
   );
 }

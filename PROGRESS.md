@@ -848,3 +848,22 @@ the cookie each time (Django rotates it at login). Wrote `docs/daily/day-04.md`.
 **Files:** `frontend/src/auth.jsx`, `src/api.js` (`apiPost`), `src/components/Layout.jsx`, `src/components/FormErrors.jsx`,
 `src/pages/LoginPage.jsx`, `src/pages/RegisterPage.jsx`, `src/pages/AccountPage.jsx`, `src/main.jsx`, `src/styles.css`.
 **Run:** as in D04.S1 → http://localhost:5173/login
+
+---
+
+## UI redesign — [UI] Dark/light themes and polish (extra, not a plan step)  ✅ Done
+**Built:** full visual redesign at the developer's request.
+- Dark and light themes with a header toggle, remembered in `localStorage`; the first visit follows the OS setting.
+  An inline script in `index.html` applies the theme before the first paint.
+- Generated gradient "posters" per movie title (deterministic; the API has no images).
+- Home hero, city cards, a poster grid, theatre cards, a cinematic movie banner, a booking-style date strip, status-coloured
+  showtime pills with a legend, skeleton loaders, empty states, an auth card with a poster wall, a profile card, and
+  a sticky frosted header.
+- Responsive down to phone width; respects reduced-motion settings. No new dependencies, and no API or business-rule
+  changes.
+- Checked with headless Chrome screenshots (light, dark, and 390 px phone via an iframe, because headless Chrome's minimum
+  window is 500 px). Fixed a mobile overflow (flex children needed `min-width: 0`).
+**Files:** `frontend/index.html`, `src/styles.css` (rewritten), `src/theme.js`, `src/components/{Icons,Poster,AuthShell}.jsx`
+(new), `src/components/{Layout,Status,Filters,ShowtimeChip}.jsx`, `src/pages/*`.
+**Run:** as in D04.S1 → http://localhost:5173 (sun/moon button top-right switches the theme)
+

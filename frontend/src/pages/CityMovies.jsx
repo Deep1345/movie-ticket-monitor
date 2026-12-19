@@ -2,7 +2,9 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { apiGetAll, query } from "../api.js";
 import { useParamSetter } from "../components/Filters.jsx";
-import { Empty, ErrorMessage, Loading } from "../components/Status.jsx";
+import { BuildingIcon, PinIcon, SearchIcon } from "../components/Icons.jsx";
+import Poster from "../components/Poster.jsx";
+import { Empty, ErrorMessage, PosterGridSkeleton, RowsSkeleton } from "../components/Status.jsx";
 import { formatRuntime } from "../format.js";
 import { useApi } from "../useApi.js";
 
@@ -17,55 +19,82 @@ export default function CityMovies() {
   const theatres = useApi(() => apiGetAll(`/api/theatres/${query({ city: slug })}`), [slug]);
 
   const city = cities.data?.find((c) => c.slug === slug);
-  if (cities.data && !city) return <Empty>Unknown city “{slug}”. <Link to="/">Choose a city</Link></Empty>;
+  if (cities.data && !city) {
+    return (
+      <Empty icon="🗺️" title={`We don't know “${slug}” yet`}>
+        <Link to="/">Pick another city</Link>
+      </Empty>
+    );
+  }
 
   return (
     <>
-      <p className="crumbs">
-        <Link to="/">Cities</Link> / {city?.name ?? slug}
-      </p>
-      <h1>Movies in {city?.name ?? slug}</h1>
+      <nav className="crumbs">
+        <Link to="/">Cities</Link>
+        <span>/</span>
+        <span>{city?.name ?? slug}</span>
+      </nav>
 
-      <div className="filters">
-        <label className="field grow">
-          Search
+      <div className="page-header">
+        <div>
+          <p className="eyebrow">
+            <PinIcon size={14} /> {city?.name ?? slug}
+          </p>
+          <h1>Now showing</h1>
+        </div>
+        <label className="search">
+          <SearchIcon />
           <input
             type="search"
-            placeholder="Movie title"
+            placeholder="Search movies…"
             defaultValue={search}
             onChange={(event) => setParam("search")(event.target.value.trim())}
+            aria-label="Search movies by title"
           />
         </label>
       </div>
 
-      {movies.loading && <Loading />}
+      {movies.loading && !movies.data && <PosterGridSkeleton />}
       {movies.error && <ErrorMessage error={movies.error} />}
-      {movies.data && movies.data.length === 0 && <Empty>No upcoming movies found.</Empty>}
-      {movies.data && (
-        <div className="grid">
+      {movies.data && movies.data.length === 0 && (
+        <Empty icon="🍿" title="No movies found">
+          {search ? "Try a different search." : "Nothing is scheduled here right now."}
+        </Empty>
+      )}
+      {movies.data && movies.data.length > 0 && (
+        <div className="poster-grid">
           {movies.data.map((movie) => (
-            <Link key={movie.id} to={`/movies/${movie.id}${query({ city: slug })}`} className="card movie-card">
-              <span className="movie-title">{movie.title}</span>
-              <span className="muted small">
-                {movie.language} · {movie.certificate} · {formatRuntime(movie.runtime_minutes)}
-              </span>
+            <Link key={movie.id} to={`/movies/${movie.id}${query({ city: slug })}`} className="movie-card">
+              <Poster title={movie.title} certificate={movie.certificate} language={movie.language} />
+              <div className="movie-card-title">{movie.title}</div>
+              <div className="movie-card-meta">
+                {movie.language} · {formatRuntime(movie.runtime_minutes)}
+              </div>
             </Link>
           ))}
         </div>
       )}
 
-      <h2>Theatres</h2>
-      {theatres.loading && <Loading />}
+      <h2 className="section-title">
+        Theatres in {city?.name ?? slug}
+        {theatres.data && <span className="count-pill">{theatres.data.length}</span>}
+      </h2>
+      {theatres.loading && <RowsSkeleton count={2} />}
       {theatres.error && <ErrorMessage error={theatres.error} />}
       {theatres.data && (
-        <ul className="list">
+        <div className="theatre-grid">
           {theatres.data.map((theatre) => (
-            <li key={theatre.id}>
-              <Link to={`/theatres/${theatre.id}`}>{theatre.name}</Link>
-              <span className="muted small"> · {theatre.area}</span>
-            </li>
+            <Link key={theatre.id} to={`/theatres/${theatre.id}`} className="theatre-card">
+              <span className="theatre-icon">
+                <BuildingIcon />
+              </span>
+              <span>
+                <span className="theatre-card-name">{theatre.name}</span>
+                <span className="theatre-card-area">{theatre.area}</span>
+              </span>
+            </Link>
           ))}
-        </ul>
+        </div>
       )}
     </>
   );

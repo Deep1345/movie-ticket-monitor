@@ -1,21 +1,36 @@
-import { FORMATS, formatDay, nextDays } from "../format.js";
+import { FORMATS, nextDays } from "../format.js";
 
-// Date chips: "All dates" plus the next 7 days. value = "" or "YYYY-MM-DD".
+const weekday = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", weekday: "short" });
+const dayNum = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "numeric" });
+const month = new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", month: "short" });
+const atNoon = (key) => new Date(`${key}T12:00:00+05:30`);
+
+// Booking-app style date strip: "All" plus the next 7 days. value = "" or "YYYY-MM-DD".
 export function DateChips({ value, onChange }) {
   const days = nextDays(7);
   return (
-    <div className="chips" role="group" aria-label="Date">
-      <button type="button" className={value ? "chip" : "chip active"} onClick={() => onChange("")}>
-        All dates
+    <div className="date-strip" role="group" aria-label="Choose a date">
+      <button
+        type="button"
+        className={value ? "date-chip" : "date-chip active"}
+        aria-pressed={!value}
+        onClick={() => onChange("")}
+      >
+        <span className="date-chip-top">Any</span>
+        <span className="date-chip-day">All</span>
+        <span className="date-chip-bottom">dates</span>
       </button>
       {days.map((day, index) => (
         <button
           key={day}
           type="button"
-          className={value === day ? "chip active" : "chip"}
+          className={value === day ? "date-chip active" : "date-chip"}
+          aria-pressed={value === day}
           onClick={() => onChange(day)}
         >
-          {index === 0 ? "Today" : index === 1 ? "Tomorrow" : formatDay(day)}
+          <span className="date-chip-top">{index === 0 ? "Today" : weekday.format(atNoon(day))}</span>
+          <span className="date-chip-day">{dayNum.format(atNoon(day))}</span>
+          <span className="date-chip-bottom">{month.format(atNoon(day))}</span>
         </button>
       ))}
     </div>
@@ -24,8 +39,8 @@ export function DateChips({ value, onChange }) {
 
 export function FormatSelect({ value, onChange }) {
   return (
-    <label className="field">
-      Format
+    <label className="select-field">
+      <span>Format</span>
       <select value={value} onChange={(event) => onChange(event.target.value)}>
         <option value="">Any format</option>
         {FORMATS.map((format) => (

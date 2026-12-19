@@ -2,9 +2,11 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { apiGet, apiGetAll, query } from "../api.js";
 import { DateChips, useParamSetter } from "../components/Filters.jsx";
+import { BuildingIcon, PinIcon } from "../components/Icons.jsx";
+import Poster from "../components/Poster.jsx";
 import ShowtimeChip from "../components/ShowtimeChip.jsx";
-import { Empty, ErrorMessage, Loading } from "../components/Status.jsx";
-import { dayKey, formatDay, groupBy } from "../format.js";
+import { Empty, ErrorMessage, RowsSkeleton, StatusLegend } from "../components/Status.jsx";
+import { dayKey, formatDay, formatRuntime, groupBy } from "../format.js";
 import { useApi } from "../useApi.js";
 
 export default function TheatrePage() {
@@ -17,52 +19,74 @@ export default function TheatrePage() {
   const showtimes = useApi(() => apiGetAll(`/api/showtimes/${query({ theatre: id, date })}`), [id, date]);
 
   if (theatre.error) return <ErrorMessage error={theatre.error} />;
-  const city = theatre.data?.city;
+  const t = theatre.data;
+  const city = t?.city;
 
   return (
     <>
-      <p className="crumbs">
+      <nav className="crumbs">
         <Link to="/">Cities</Link>
         {city && (
           <>
-            {" / "}
+            <span>/</span>
             <Link to={`/cities/${city.slug}`}>{city.name}</Link>
           </>
         )}
-        {" / "}
-        {theatre.data?.name ?? "…"}
-      </p>
-      {theatre.data && (
-        <>
-          <h1>{theatre.data.name}</h1>
-          <p className="muted">
-            {theatre.data.area}, {city.name}
-          </p>
-        </>
-      )}
+        <span>/</span>
+        <span>{t?.name ?? "…"}</span>
+      </nav>
 
+      <section className="theatre-hero">
+        <span className="theatre-hero-icon">
+          <BuildingIcon size={28} />
+        </span>
+        <div>
+          <h1>{t?.name ?? "…"}</h1>
+          {t && (
+            <p className="muted">
+              <PinIcon size={14} /> {t.area}, {city.name}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <div className="toolbar">
+        <StatusLegend />
+      </div>
       <DateChips value={date} onChange={setParam("date")} />
 
-      {showtimes.loading && <Loading />}
+      {showtimes.loading && !showtimes.data && <RowsSkeleton />}
       {showtimes.error && <ErrorMessage error={showtimes.error} />}
-      {showtimes.data && showtimes.data.length === 0 && <Empty>No upcoming showtimes.</Empty>}
+      {showtimes.data && showtimes.data.length === 0 && (
+        <Empty icon="🎟️" title="No upcoming shows">
+          Try another date.
+        </Empty>
+      )}
       {showtimes.data &&
         groupBy(showtimes.data, (s) => dayKey(s.start_time)).map(([day, dayShows]) => (
-          <section key={day} className="day">
-            <h2>{formatDay(day)}</h2>
-            {groupBy(dayShows, (s) => s.movie.id).map(([movieId, shows]) => (
-              <div key={movieId} className="theatre-row">
-                <div className="theatre-name">
-                  <Link to={`/movies/${movieId}${query({ city: city?.slug })}`}>{shows[0].movie.title}</Link>
-                  <span className="muted small"> · {shows[0].movie.certificate}</span>
+          <section key={day} className="day-section">
+            <h2 className="day-title">{formatDay(day)}</h2>
+            {groupBy(dayShows, (s) => s.movie.id).map(([movieId, shows]) => {
+              const movie = shows[0].movie;
+              return (
+                <div key={movieId} className="venue-card">
+                  <Link to={`/movies/${movieId}${query({ city: city?.slug })}`} className="venue-movie">
+                    <Poster title={movie.title} certificate={movie.certificate} size="sm" />
+                    <span>
+                      <span className="venue-name">{movie.title}</span>
+                      <span className="venue-area">
+                        {movie.certificate} · {formatRuntime(movie.runtime_minutes)}
+                      </span>
+                    </span>
+                  </Link>
+                  <div className="showtimes">
+                    {shows.map((showtime) => (
+                      <ShowtimeChip key={showtime.id} showtime={showtime} />
+                    ))}
+                  </div>
                 </div>
-                <div className="showtimes">
-                  {shows.map((showtime) => (
-                    <ShowtimeChip key={showtime.id} showtime={showtime} />
-                  ))}
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </section>
         ))}
     </>
