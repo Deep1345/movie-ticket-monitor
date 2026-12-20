@@ -9,12 +9,12 @@ shows that have already started. Fixed dates would silently turn into "the past"
 
 from datetime import datetime, time, timedelta
 from decimal import Decimal
-from itertools import count
 
 import pytest
 from django.utils import timezone
 
-from catalog.models import City, Movie, Showtime, Theatre
+from catalog.models import Showtime
+from catalog.tests.factories import CityFactory, MovieFactory, ShowtimeFactory, TheatreFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -22,56 +22,8 @@ pytestmark = pytest.mark.django_db
 # one COUNT(*) for the pagination "count", and one SELECT for the page itself.
 LIST_QUERIES = 2
 
-# A running number, so every object we build gets a unique external_id.
-_ids = count(1)
-
-
-# --- Small helpers to build test data ------------------------------------------------------------
-# (On Day 6 these are replaced by factory_boy factories.)
-
-
-def make_city(name="Bengaluru", slug=None):
-    return City.objects.create(
-        source="test", external_id=f"city-{next(_ids)}", name=name, slug=slug or name.lower()
-    )
-
-
-def make_movie(title="Kaveri Nights", language="Kannada"):
-    return Movie.objects.create(
-        source="test",
-        external_id=f"movie-{next(_ids)}",
-        title=title,
-        language=language,
-        certificate=Movie.Certificate.UA,
-        runtime_minutes=150,
-        release_date=timezone.localdate(),
-    )
-
-
-def make_theatre(city, name="Aurora"):
-    return Theatre.objects.create(
-        source="test", external_id=f"theatre-{next(_ids)}", city=city, name=name, area="Centre"
-    )
-
-
-def make_showtime(movie, theatre, start_time=None, **fields):
-    """A showtime tomorrow at 19:45 Indian time, unless start_time or other fields are given."""
-    if start_time is None:
-        start_time = in_days(1, time(19, 45))
-    values = {
-        "language": movie.language,
-        "price": Decimal("250.00"),
-        "seats_left": 100,
-        **fields,
-    }
-    return Showtime.objects.create(
-        source="test",
-        external_id=f"show-{next(_ids)}",
-        movie=movie,
-        theatre=theatre,
-        start_time=start_time,
-        **values,
-    )
+# --- Small helpers -----------------------------------------------------------------------------
+# Test data comes from factory_boy factories (catalog/tests/factories.py).
 
 
 def in_days(days, at):
@@ -92,8 +44,8 @@ def result_ids(response):
 
 
 def test_cities_list(api_client):
-    make_city("Mumbai")
-    make_city("Bengaluru")
+    CityFactory(name="Mumbai")
+    CityFactory(name="Bengaluru")
 
     response = api_client.get("/api/cities/")
 
@@ -115,7 +67,7 @@ def test_cities_list(api_client):
 
 def test_cities_list_query_count(api_client, django_assert_num_queries):
     for index in range(5):
-        make_city(f"City {index}", slug=f"city-{index}")
+        CityFactory(name=f"City {index}", slug=f"city-{index}")
 
     with django_assert_num_queries(LIST_QUERIES):
         api_client.get("/api/cities/")
@@ -123,7 +75,7 @@ def test_cities_list_query_count(api_client, django_assert_num_queries):
 
 def test_lists_are_paginated_by_20(api_client):
     for index in range(25):
-        make_city(f"City {index:02d}", slug=f"city-{index:02d}")
+        CityFactory(name=f"City {index:02d}", slug=f"city-{index:02d}")
 
     first_page = api_client.get("/api/cities/").json()
     second_page = api_client.get(first_page["next"]).json()
@@ -135,7 +87,7 @@ def test_lists_are_paginated_by_20(api_client):
 
 
 def test_city_detail_is_not_in_the_contract(api_client):
-    city = make_city()
+    city = CityFactory()
     assert api_client.get(f"/api/cities/{city.id}/").status_code == 404
 
 
@@ -143,7 +95,7 @@ def test_city_detail_is_not_in_the_contract(api_client):
 
 
 def test_movies_list_fields(api_client):
-    make_movie("The Monsoon Letter", "Hindi")
+    MovieFactory(title="The Monsoon Letter", language="Hindi")
 
     response = api_client.get("/api/movies/")
 
@@ -161,14 +113,14 @@ def test_movies_list_fields(api_client):
 
 def test_movies_list_query_count(api_client, django_assert_num_queries):
     for index in range(5):
-        make_movie(f"Movie {index}")
+        MovieFactory(title=f"Movie {index}")
 
     with django_assert_num_queries(LIST_QUERIES):
         api_client.get("/api/movies/")
 
 
 def test_movie_detail(api_client):
-    movie = make_movie("Red Earth", "Telugu")
+    movie = MovieFactory(title="Red Earth", language="Telugu")
 
     response = api_client.get(f"/api/movies/{movie.id}/")
 
@@ -181,9 +133,9 @@ def test_movie_detail_unknown_id_returns_404(api_client):
 
 
 def test_movies_search_by_title(api_client):
-    make_movie("Kaveri Nights")
-    make_movie("Midnight in Old Delhi")
-    make_movie("Red Earth")
+    MovieFactory(title="Kaveri Nights")
+    MovieFactory(title="Midnight in Old Delhi")
+    MovieFactory(title="Red Earth")
 
     response = api_client.get("/api/movies/", {"search": "NIGHT"})
 
@@ -191,8 +143,8 @@ def test_movies_search_by_title(api_client):
 
 
 def test_movies_filter_by_language_ignores_case(api_client):
-    make_movie("The Monsoon Letter", "Hindi")
-    make_movie("Red Earth", "Telugu")
+    MovieFactory(title="The Monsoon Letter", language="Hindi")
+    MovieFactory(title="Red Earth", language="Telugu")
 
     response = api_client.get("/api/movies/", {"language": "hindi"})
 
@@ -205,68 +157,83 @@ class TestMoviesShowingInCity:
     @pytest.fixture
     def place(self):
         """A theatre in Pune and one in Mumbai, in a dict: place["pune"], place["mumbai"]."""
-        pune, mumbai = make_city("Pune"), make_city("Mumbai")
-        return {"pune": make_theatre(pune), "mumbai": make_theatre(mumbai)}
+        pune, mumbai = CityFactory(name="Pune"), CityFactory(name="Mumbai")
+        return {"pune": TheatreFactory(city=pune), "mumbai": TheatreFactory(city=mumbai)}
 
     def get_titles(self, api_client, city="pune"):
         return titles(api_client.get("/api/movies/", {"city": city}))
 
     def test_upcoming_show_in_city_counts(self, api_client, place):
-        make_showtime(make_movie("Here"), place["pune"])
-        make_showtime(make_movie("Elsewhere"), place["mumbai"])
+        ShowtimeFactory(movie=MovieFactory(title="Here"), theatre=place["pune"])
+        ShowtimeFactory(movie=MovieFactory(title="Elsewhere"), theatre=place["mumbai"])
 
         assert self.get_titles(api_client) == ["Here"]
 
     def test_past_show_does_not_count(self, api_client, place):
-        make_showtime(
-            make_movie("Old"), place["pune"], start_time=timezone.now() - timedelta(hours=1)
+        ShowtimeFactory(
+            movie=MovieFactory(title="Old"),
+            theatre=place["pune"],
+            start_time=timezone.now() - timedelta(hours=1),
         )
 
         assert self.get_titles(api_client) == []
 
     def test_cancelled_show_does_not_count(self, api_client, place):
-        make_showtime(make_movie("Cancelled"), place["pune"], status=Showtime.Status.CANCELLED)
+        ShowtimeFactory(
+            movie=MovieFactory(title="Cancelled"),
+            theatre=place["pune"],
+            status=Showtime.Status.CANCELLED,
+        )
 
         assert self.get_titles(api_client) == []
 
     def test_sold_out_show_counts(self, api_client, place):
-        make_showtime(
-            make_movie("Sold Out"), place["pune"], status=Showtime.Status.SOLD_OUT, seats_left=0
+        ShowtimeFactory(
+            movie=MovieFactory(title="Sold Out"),
+            theatre=place["pune"],
+            status=Showtime.Status.SOLD_OUT,
+            seats_left=0,
         )
 
         assert self.get_titles(api_client) == ["Sold Out"]
 
     def test_one_cancelled_show_does_not_hide_the_movie(self, api_client, place):
         """Regression test: ~Q(showtimes__status="cancelled") would wrongly hide this movie."""
-        movie = make_movie("Mixed")
-        make_showtime(movie, place["pune"], status=Showtime.Status.CANCELLED)
-        make_showtime(movie, place["pune"], status=Showtime.Status.SOLD_OUT, seats_left=0)
+        movie = MovieFactory(title="Mixed")
+        ShowtimeFactory(movie=movie, theatre=place["pune"], status=Showtime.Status.CANCELLED)
+        ShowtimeFactory(
+            movie=movie, theatre=place["pune"], status=Showtime.Status.SOLD_OUT, seats_left=0
+        )
 
         assert self.get_titles(api_client) == ["Mixed"]
 
     def test_conditions_apply_to_the_same_showtime(self, api_client, place):
         """A past show in Pune plus a future show in Mumbai must NOT count as 'showing in Pune'."""
-        movie = make_movie("Split")
-        make_showtime(movie, place["pune"], start_time=timezone.now() - timedelta(hours=1))
-        make_showtime(movie, place["mumbai"])
+        movie = MovieFactory(title="Split")
+        ShowtimeFactory(
+            movie=movie, theatre=place["pune"], start_time=timezone.now() - timedelta(hours=1)
+        )
+        ShowtimeFactory(movie=movie, theatre=place["mumbai"])
 
         assert self.get_titles(api_client) == []
 
     def test_movie_with_many_shows_is_listed_once(self, api_client, place):
-        movie = make_movie("Popular")
+        movie = MovieFactory(title="Popular")
         for hour in (10, 13, 16, 19):
-            make_showtime(movie, place["pune"], start_time=in_days(1, time(hour, 0)))
+            ShowtimeFactory(
+                movie=movie, theatre=place["pune"], start_time=in_days(1, time(hour, 0))
+            )
 
         assert self.get_titles(api_client) == ["Popular"]
 
     def test_unknown_city_returns_empty_list(self, api_client, place):
-        make_showtime(make_movie(), place["pune"])
+        ShowtimeFactory(theatre=place["pune"])
 
         assert self.get_titles(api_client, city="atlantis") == []
 
     def test_query_count(self, api_client, place, django_assert_num_queries):
         for index in range(5):
-            make_showtime(make_movie(f"Movie {index}"), place["pune"])
+            ShowtimeFactory(movie=MovieFactory(title=f"Movie {index}"), theatre=place["pune"])
 
         with django_assert_num_queries(LIST_QUERIES):
             api_client.get("/api/movies/", {"city": "pune"})
@@ -276,7 +243,7 @@ class TestMoviesShowingInCity:
 
 
 def test_theatres_list_nests_the_city(api_client):
-    make_theatre(make_city("Chennai"), name="Moonlight")
+    TheatreFactory(city=CityFactory(name="Chennai"), name="Moonlight")
 
     response = api_client.get("/api/theatres/")
 
@@ -289,17 +256,17 @@ def test_theatres_list_nests_the_city(api_client):
 def test_theatres_list_query_count(api_client, django_assert_num_queries):
     """Theatres from several cities: the nested city must not add a query per row."""
     for city_name in ("Pune", "Mumbai", "Delhi"):
-        city = make_city(city_name)
-        make_theatre(city, name=f"{city_name} One")
-        make_theatre(city, name=f"{city_name} Two")
+        city = CityFactory(name=city_name)
+        TheatreFactory(city=city, name=f"{city_name} One")
+        TheatreFactory(city=city, name=f"{city_name} Two")
 
     with django_assert_num_queries(LIST_QUERIES):
         api_client.get("/api/theatres/")
 
 
 def test_theatres_filter_by_city(api_client):
-    make_theatre(make_city("Pune"), name="In Pune")
-    make_theatre(make_city("Mumbai"), name="In Mumbai")
+    TheatreFactory(city=CityFactory(name="Pune"), name="In Pune")
+    TheatreFactory(city=CityFactory(name="Mumbai"), name="In Mumbai")
 
     response = api_client.get("/api/theatres/", {"city": "pune"})
 
@@ -307,7 +274,7 @@ def test_theatres_filter_by_city(api_client):
 
 
 def test_theatre_detail_and_404(api_client):
-    theatre = make_theatre(make_city())
+    theatre = TheatreFactory(name="Aurora")  # the factory also creates its city
 
     assert api_client.get(f"/api/theatres/{theatre.id}/").json()["name"] == "Aurora"
     assert api_client.get("/api/theatres/999999/").status_code == 404
@@ -318,12 +285,17 @@ def test_theatre_detail_and_404(api_client):
 
 @pytest.fixture
 def pune_theatre():
-    return make_theatre(make_city("Pune"), name="Aurora Pune")
+    return TheatreFactory(city=CityFactory(name="Pune"), name="Aurora Pune")
 
 
 def test_showtime_response_shape(api_client, pune_theatre):
-    movie = make_movie("Kaveri Nights")
-    make_showtime(movie, pune_theatre, start_time=in_days(1, time(19, 45)), price=Decimal("250.50"))
+    movie = MovieFactory(title="Kaveri Nights")
+    ShowtimeFactory(
+        movie=movie,
+        theatre=pune_theatre,
+        start_time=in_days(1, time(19, 45)),
+        price=Decimal("250.50"),
+    )
 
     row = api_client.get("/api/showtimes/").json()["results"][0]
 
@@ -347,9 +319,9 @@ def test_showtime_response_shape(api_client, pune_theatre):
 def test_showtimes_list_query_count(api_client, django_assert_num_queries):
     """Showtimes across several movies, theatres and cities: still a fixed number of queries."""
     for city_name in ("Pune", "Mumbai"):
-        theatre = make_theatre(make_city(city_name))
+        theatre = TheatreFactory(city=CityFactory(name=city_name))
         for index in range(3):
-            make_showtime(make_movie(f"{city_name} {index}"), theatre)
+            ShowtimeFactory(movie=MovieFactory(title=f"{city_name} {index}"), theatre=theatre)
 
     with django_assert_num_queries(LIST_QUERIES):
         response = api_client.get("/api/showtimes/")
@@ -357,9 +329,13 @@ def test_showtimes_list_query_count(api_client, django_assert_num_queries):
 
 
 def test_past_showtimes_are_hidden(api_client, pune_theatre):
-    movie = make_movie()
-    past = make_showtime(movie, pune_theatre, start_time=timezone.now() - timedelta(minutes=1))
-    upcoming = make_showtime(movie, pune_theatre, start_time=timezone.now() + timedelta(minutes=5))
+    movie = MovieFactory()
+    past = ShowtimeFactory(
+        movie=movie, theatre=pune_theatre, start_time=timezone.now() - timedelta(minutes=1)
+    )
+    upcoming = ShowtimeFactory(
+        movie=movie, theatre=pune_theatre, start_time=timezone.now() + timedelta(minutes=5)
+    )
 
     ids = result_ids(api_client.get("/api/showtimes/"))
 
@@ -368,7 +344,7 @@ def test_past_showtimes_are_hidden(api_client, pune_theatre):
 
 
 def test_cancelled_upcoming_showtimes_are_listed(api_client, pune_theatre):
-    show = make_showtime(make_movie(), pune_theatre, status=Showtime.Status.CANCELLED)
+    show = ShowtimeFactory(theatre=pune_theatre, status=Showtime.Status.CANCELLED)
 
     rows = api_client.get("/api/showtimes/").json()["results"]
 
@@ -376,19 +352,19 @@ def test_cancelled_upcoming_showtimes_are_listed(api_client, pune_theatre):
 
 
 def test_showtimes_filter_by_city(api_client, pune_theatre):
-    movie = make_movie()
-    in_pune = make_showtime(movie, pune_theatre)
-    make_showtime(movie, make_theatre(make_city("Mumbai")))
+    movie = MovieFactory()
+    in_pune = ShowtimeFactory(movie=movie, theatre=pune_theatre)
+    ShowtimeFactory(movie=movie, theatre=TheatreFactory(city=CityFactory(name="Mumbai")))
 
     assert result_ids(api_client.get("/api/showtimes/", {"city": "pune"})) == [in_pune.id]
 
 
 def test_showtimes_filter_by_movie_and_theatre(api_client, pune_theatre):
-    wanted_movie, other_movie = make_movie("Wanted"), make_movie("Other")
-    other_theatre = make_theatre(pune_theatre.city, name="Other")
-    wanted = make_showtime(wanted_movie, pune_theatre)
-    make_showtime(other_movie, pune_theatre)
-    make_showtime(wanted_movie, other_theatre)
+    wanted_movie, other_movie = MovieFactory(title="Wanted"), MovieFactory(title="Other")
+    other_theatre = TheatreFactory(city=pune_theatre.city, name="Other")
+    wanted = ShowtimeFactory(movie=wanted_movie, theatre=pune_theatre)
+    ShowtimeFactory(movie=other_movie, theatre=pune_theatre)
+    ShowtimeFactory(movie=wanted_movie, theatre=other_theatre)
 
     response = api_client.get(
         "/api/showtimes/", {"movie": wanted_movie.id, "theatre": pune_theatre.id}
@@ -398,9 +374,9 @@ def test_showtimes_filter_by_movie_and_theatre(api_client, pune_theatre):
 
 
 def test_showtimes_filter_by_format(api_client, pune_theatre):
-    movie = make_movie()
-    imax = make_showtime(movie, pune_theatre, format=Showtime.Format.IMAX_2D)
-    make_showtime(movie, pune_theatre, format=Showtime.Format.TWO_D)
+    movie = MovieFactory()
+    imax = ShowtimeFactory(movie=movie, theatre=pune_theatre, format=Showtime.Format.IMAX_2D)
+    ShowtimeFactory(movie=movie, theatre=pune_theatre, format=Showtime.Format.TWO_D)
 
     assert result_ids(api_client.get("/api/showtimes/", {"format": "IMAX_2D"})) == [imax.id]
 
@@ -413,12 +389,12 @@ def test_showtimes_invalid_format_returns_400(api_client):
     response = api_client.get("/api/showtimes/", {"format": "8K"})
 
     assert response.status_code == 400
-    assert "format" in response.json()
+    assert "format" in response.json()["error"]["fields"]
 
 
 def test_showtimes_filter_by_date_uses_indian_time(api_client, pune_theatre):
     """00:30 IST is still the previous day in UTC. ?date= must use the Indian date."""
-    late_night = make_showtime(make_movie(), pune_theatre, start_time=in_days(2, time(0, 30)))
+    late_night = ShowtimeFactory(theatre=pune_theatre, start_time=in_days(2, time(0, 30)))
     indian_date = timezone.localdate() + timedelta(days=2)
     utc_date = indian_date - timedelta(days=1)
 
@@ -430,7 +406,9 @@ def test_showtimes_with_the_same_start_time_have_a_stable_order(api_client, pune
     """Ties on start_time are broken by id, so pagination never repeats or skips a row."""
     same_time = in_days(1, time(19, 45))
     shows = [
-        make_showtime(make_movie(f"Movie {i}"), pune_theatre, start_time=same_time)
+        ShowtimeFactory(
+            movie=MovieFactory(title=f"Movie {i}"), theatre=pune_theatre, start_time=same_time
+        )
         for i in range(5)
     ]
 

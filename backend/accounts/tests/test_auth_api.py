@@ -10,6 +10,7 @@ from django.contrib.sessions.models import Session
 from rest_framework.test import APIClient
 
 from accounts.models import User
+from accounts.tests.factories import UserFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -30,7 +31,7 @@ def browser():
 
 @pytest.fixture
 def user():
-    return User.objects.create_user(username="asha", email="asha@example.com", password=PASSWORD)
+    return UserFactory(username="asha", email="asha@example.com", password=PASSWORD)
 
 
 def csrf_token(browser):
@@ -132,7 +133,13 @@ def test_login_failures_give_the_same_message(browser, user, username, password)
     response = log_in(browser, username, password)
 
     assert response.status_code == 400
-    assert response.json() == {"non_field_errors": ["Invalid username or password."]}
+    assert response.json() == {
+        "error": {
+            "code": "validation_error",
+            "message": "Invalid username or password.",
+            "fields": {},
+        }
+    }
     assert "sessionid" not in browser.cookies
 
 
@@ -147,7 +154,7 @@ def test_login_requires_both_fields(browser):
     response = post(browser, "/api/auth/login/", {})
 
     assert response.status_code == 400
-    assert set(response.json()) == {"username", "password"}
+    assert set(response.json()["error"]["fields"]) == {"username", "password"}
 
 
 def test_login_does_not_accept_get(browser):
@@ -165,7 +172,8 @@ def test_post_without_csrf_token_is_rejected(browser, user, url):
     response = browser.post(url, {"username": "asha", "password": PASSWORD}, format="json")
 
     assert response.status_code == 403
-    assert response.json()["detail"].startswith("CSRF Failed")
+    assert response.json()["error"]["code"] == "permission_denied"
+    assert response.json()["error"]["message"].startswith("CSRF Failed")
 
 
 @pytest.mark.parametrize("url", ["/api/auth/register/", "/api/auth/login/", "/api/auth/logout/"])
@@ -221,7 +229,7 @@ def test_register_rejects_weak_passwords(browser):
     response = post(browser, "/api/auth/register/", {"username": "ravi", "password": "12345"})
 
     assert response.status_code == 400
-    messages = response.json()["password"]
+    messages = response.json()["error"]["fields"]["password"]
     assert any("too short" in message for message in messages)
     assert any("too common" in message for message in messages)
     assert any("entirely numeric" in message for message in messages)
@@ -234,21 +242,21 @@ def test_register_rejects_password_similar_to_username(browser):
     )
 
     assert response.status_code == 400
-    assert "too similar" in response.json()["password"][0]
+    assert "too similar" in response.json()["error"]["fields"]["password"][0]
 
 
 def test_register_rejects_a_taken_username(browser, user):
     response = post(browser, "/api/auth/register/", {"username": "asha", "password": PASSWORD})
 
     assert response.status_code == 400
-    assert "username" in response.json()
+    assert "username" in response.json()["error"]["fields"]
 
 
 def test_register_requires_username_and_password(browser):
     response = post(browser, "/api/auth/register/", {})
 
     assert response.status_code == 400
-    assert set(response.json()) == {"username", "password"}
+    assert set(response.json()["error"]["fields"]) == {"username", "password"}
 
 
 # --- Logout --------------------------------------------------------------------------------------

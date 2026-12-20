@@ -17,6 +17,7 @@ from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle, ScopedRateThrottle
 from rest_framework.views import APIView
 
 from .authentication import SessionAuthenticationWith401
@@ -72,9 +73,17 @@ class RegisterView(APIView):
 
 
 class LoginView(APIView):
-    """POST /api/auth/login/ — check the username and password and start a session."""
+    """POST /api/auth/login/ — check the username and password and start a session.
+
+    Rate-limited per IP address by the "login" scope (5 per minute by default), on top of the
+    normal anonymous limit, to slow down password guessing.
+    """
 
     permission_classes = [AllowAny]
+    # Setting throttle_classes replaces the project defaults, so list the anonymous one again.
+    # ScopedRateThrottle uses the rate named by throttle_scope in DEFAULT_THROTTLE_RATES.
+    throttle_classes = [AnonRateThrottle, ScopedRateThrottle]
+    throttle_scope = "login"
 
     @extend_schema(
         request=LoginSerializer,

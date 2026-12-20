@@ -223,6 +223,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # These are defaults for every API view. A single view can still override any of them.
 
 REST_FRAMEWORK = {
+    # Every error response uses one format: {"error": {"code", "message", "fields"}}.
+    "EXCEPTION_HANDLER": "core.exceptions.api_exception_handler",
     # Who is making the request? Read it from Django's session cookie (set at login).
     # DRF's default also allows HTTP Basic auth (a password on every request); we don't want that.
     # Our subclass returns 401 (not 403) when logged out; see accounts/authentication.py.
@@ -247,6 +249,35 @@ REST_FRAMEWORK = {
     # Our API uses ?format= as a showtime filter (?format=IMAX_2D), as the API contract says,
     # so that DRF feature is switched off. Clients choose a format with the Accept header instead.
     "URL_FORMAT_OVERRIDE": None,
+    # Throttling: a limit on how many requests a client may make. Over the limit, DRF answers
+    # 429 Too Many Requests with a Retry-After header. AnonRateThrottle counts per IP address for
+    # logged-out clients; UserRateThrottle counts per user for logged-in ones. Views can add or
+    # replace throttles (LoginView adds the stricter "login" scope).
+    "DEFAULT_THROTTLE_CLASSES": [
+        "rest_framework.throttling.AnonRateThrottle",
+        "rest_framework.throttling.UserRateThrottle",
+    ],
+    "DEFAULT_THROTTLE_RATES": {
+        # Generous: the movie page follows pagination and may send ~10 requests at once.
+        "anon": env("THROTTLE_ANON_RATE", default="120/min"),
+        "user": env("THROTTLE_USER_RATE", default="240/min"),
+        # Login attempts per IP: slows down password guessing.
+        "login": env("THROTTLE_LOGIN_RATE", default="5/min"),
+    },
+    # How many proxies sit in front of Django. Throttles key anonymous clients by IP; behind a
+    # proxy, the real IP is in the X-Forwarded-For header, which clients can also write into.
+    # With NUM_PROXIES=n, DRF trusts only the address added by the nearest proxy, so a fake header
+    # can't dodge the limit. None (the default) is right with no proxy, as in development.
+    "NUM_PROXIES": env.int("DJANGO_NUM_PROXIES", default=None),
+}
+
+# Cache: fast temporary key-value storage. DRF throttles keep their counters here
+# (key "throttle_anon_<ip>" -> list of request times).
+# LocMemCache lives in the memory of ONE process. So for now: each gunicorn worker counts
+# separately (2 workers = a client effectively gets twice the limit), and a restart forgets
+# everything. Day 9 switches this to Redis, which all processes share, so a limit means one limit.
+CACHES = {
+    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
 }
 
 # drf-spectacular: the OpenAPI schema at /api/schema/ and Swagger UI at /api/docs/
@@ -260,6 +291,12 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     # Don't list the schema endpoint itself inside the schema.
     "SERVE_INCLUDE_SCHEMA": False,
+    # Run after the schema is built: the first hook is drf-spectacular's default (it names enum
+    # types); the second adds our standard error responses (core/schema.py).
+    "POSTPROCESSING_HOOKS": [
+        "drf_spectacular.hooks.postprocess_schema_enums",
+        "core.schema.add_error_responses",
+    ],
 }
 
 
@@ -282,6 +319,8 @@ LOGGING = {
         "console": {"class": "logging.StreamHandler", "formatter": "simple"},
     },
     "loggers": {
+        # Unexpected API errors, with their traceback (core/exceptions.py).
+        "core.exceptions": {"handlers": ["console"], "level": "ERROR", "propagate": False},
         # One line per request with its query count (core/middleware.py).
         "core.queries": {"handlers": ["console"], "level": "INFO", "propagate": False},
         # Every SQL statement with its duration, when LOG_SQL is on.

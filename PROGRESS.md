@@ -1,5 +1,5 @@
 # Progress
-**Current day:** 5 (complete)   **Last completed step:** D05.S3   **Next step:** D06.S1
+**Current day:** 6 (complete)   **Last completed step:** D06.S3   **Next step:** D07.S1
 
 ---
 
@@ -1096,4 +1096,141 @@ cd backend
 - The React build's JS/CSS isn't pre-compressed (WhiteNoise compresses only collectstatic files). The files are small
   and cached forever.
 - Demo data goes stale after 7 days until ingestion (Days 16–19); re-run `seed_data --reset` against Neon.
+
+---
+
+## D06.S1 — One consistent error format  ✅ Done
+**Date:** 2026-12-20
+
+**What was done**
+- `core/exceptions.py` `api_exception_handler` (set as DRF `EXCEPTION_HANDLER`): every API error is now
+  `{"error": {"code", "message", "fields"}}`.
+  - It builds on DRF's handler, so the status codes and the `Retry-After` / `WWW-Authenticate` headers are kept.
+  - Validation: field errors go into `fields`; errors not tied to a field (`non_field_errors`, or a plain
+    `ValidationError("...")`) become the `message`.
+  - `code` comes from the DRF exception (`not_authenticated`, `permission_denied`, `not_found`, `method_not_allowed`,
+    `throttled`, `parse_error`, ...). Validation errors use `validation_error`.
+  - Unexpected crashes: the traceback is logged (`core.exceptions` logger) and the client gets a JSON 500 with **no
+    internal details**. With `DEBUG=True` the exception propagates to Django's debug page instead.
+- `core/views.py` `not_found` / `server_error` as `handler404` / `handler500`: URLs no view handles (`/api/citys/`)
+  and crashes outside DRF answer JSON under `/api/`; other URLs keep Django's normal pages.
+- `core/schema.py` postprocessing hook: a shared `Error` component in the OpenAPI schema. Every operation lists 400,
+  403, 429 and 500; endpoints that need a login also list 401, and paths with `{id}` also list 404.
+- Moved the `api_client` fixture to `backend/conftest.py` so every app's tests can use it.
+- Updated 11 existing tests to the new body shape. New `core/tests/test_errors.py` (16 tests): 400 (fields,
+  non-field, malformed JSON), 401 (header kept), 403 (CSRF), 404 (object, bad page, unknown API URL, non-API page),
+  405, 429 (`Retry-After`), 500 (hidden details + logged traceback; DEBUG re-raises; JSON vs HTML outside DRF), schema.
+- Frontend: `ApiError` reads `error.message/code/fields`; `errorsFrom()` shows field errors under inputs, other errors
+  at the top of the form.
+
+**Verified**
+- 160 tests pass; ruff is clean; the schema validates with `--fail-on-warn`; the frontend builds.
+- Mutation check: switching off `EXCEPTION_HANDLER` failed 21 tests. Restored.
+
+**Concepts to study**
+- **DRF exception handling:** views raise exceptions (`NotFound`, `ValidationError`, ...); DRF's handler turns them
+  into responses. A custom handler can reshape every error in one place.
+- **Why stable error codes:** clients branch on `code`, never on the English `message`, which may change or be
+  translated.
+- **Don't leak internals on 500:** exception text can contain SQL, paths or secrets. Log it, don't return it.
+- `handler404`/`handler500` only run with `DEBUG=False`.
+
+**Decisions and trade-offs**
+- A nested `"error"` object instead of RFC 7807 `application/problem+json`: simpler for this project and easy to
+  extend. RFC 7807 is the standard to look at for public APIs.
+- `fields` is always present (possibly `{}`), so clients never need to check that it exists.
+- Field errors keep DRF's nesting (a list per field, nested dicts for nested serializers).
+
+---
+
+## D06.S2 — Throttling: anonymous, user, and a stricter login rate  ✅ Done
+**Date:** 2026-12-20
+
+**What was done**
+- `REST_FRAMEWORK`:
+  - `DEFAULT_THROTTLE_CLASSES` = `AnonRateThrottle` (per IP) + `UserRateThrottle` (per user).
+  - Rates: anon **120/min**, user **240/min**, login **5/min**. Each can be changed with
+    `THROTTLE_ANON_RATE` / `THROTTLE_USER_RATE` / `THROTTLE_LOGIN_RATE`.
+  - `NUM_PROXIES` comes from `DJANGO_NUM_PROXIES` (default `None`).
+- `LoginView`: `throttle_classes = [AnonRateThrottle, ScopedRateThrottle]` with `throttle_scope = "login"`.
+- An explicit `CACHES` setting (`LocMemCache`), with a comment on why that changes on Day 9.
+- `backend/conftest.py`: an autouse `clear_cache` fixture, so throttle counters never leak between tests.
+- `core/tests/test_throttling.py` (9 tests):
+  - per-IP limit; the 429 body and `Retry-After`; separate budgets per IP; the user limit; the login limit, which
+    refuses even the right password once used up; the login limit doesn't block browsing;
+  - **per-process counters shown** (a second LocMemCache lets a blocked client through);
+  - **`X-Forwarded-For` spoofing** dodges the limit without `NUM_PROXIES` and doesn't with it.
+- `docs/deploy.md`: rate limits on the server, and how to set `DJANGO_NUM_PROXIES` after the first deploy.
+
+**Verified**
+- 169 tests pass; lint and schema are clean.
+- Mutation check: changing the login scope to `anon` failed 2 tests. Restored.
+- Live on runserver: 5 wrong logins gave 400, the 6th gave **429**
+  `{"error": {"code": "throttled", "message": "Request was throttled. Expected available in 60 seconds.", ...}}` with
+  `Retry-After: 60`. `/api/cities/` still returned 200.
+
+**Where throttle state is stored, and why that changes on Day 9**
+- DRF stores, per client key (e.g. `throttle_anon_127.0.0.1`, `throttle_user_3`, `throttle_login_127.0.0.1`), a
+  **list of recent request timestamps** in Django's **cache**. On each request it drops timestamps older than the
+  window, counts the rest, and refuses if the count has reached the limit ("sliding window").
+- The cache is currently `LocMemCache`: a dictionary **inside one Python process**. That means:
+  1. Each gunicorn worker or server instance has its own counters, so the real limit is (number of processes) x
+     (configured limit).
+  2. A restart or deploy wipes the counters.
+- Day 9 makes Redis the cache backend. Every process then reads and writes the **same** counters, so limits are real
+  and survive restarts.
+- Remaining gap: DRF's read-then-write of the list isn't atomic, so two simultaneous requests can both slip through at
+  the edge. That's fine for abuse protection, but not for exact quotas.
+
+**Concepts to study**
+- Throttling vs permissions: a permission decides *whether* you may; a throttle decides *how often*.
+- Scoped throttles for sensitive endpoints; 429 + `Retry-After`.
+- Client IP behind proxies: `X-Forwarded-For` and why to trust only the last N entries.
+- `monkeypatch` vs the `settings` fixture: DRF caches the rates on the throttle class at import time.
+
+**Suggestions / follow-ups** (not done)
+- Register could get its own scope (e.g. `10/hour`) to slow mass sign-ups.
+- Login could also be limited per *username* (catches a slow attack spread across many IPs).
+- After deploying, set `DJANGO_NUM_PROXIES` (see `docs/deploy.md`).
+
+---
+
+## D06.S3 — factory_boy factories; tests refactored onto them  ✅ Done
+**Date:** 2026-12-20
+
+**What was done**
+- Added `factory_boy==3.3.3` to `requirements-dev.txt` (named in the plan).
+- `catalog/tests/factories.py`: `CityFactory`, `MovieFactory`, `TheatreFactory` and `ShowtimeFactory`.
+  - `Sequence` gives unique ids and names; the slug is derived from the name.
+  - `SubFactory` builds the related movie, theatre and city.
+  - Showtimes default to **tomorrow 19:45 IST, relative to now**, available, 100 seats, in the movie's language.
+- `accounts/tests/factories.py`: `UserFactory` with `factory.django.Password` (always hashed, including overrides;
+  checked with a probe test).
+- Refactored onto factories:
+  - `test_api.py` (71 helper calls) and `test_city_counts.py` (33), converted by a paren-aware script and then tidied.
+  - The catalog `conftest.py` fixtures; `test_n_plus_one` (`create_batch`); `test_explain_query`;
+    `test_seed_data`; and the account and throttling `user` fixtures.
+  - All the old `make_*` helpers and `itertools.count` id counters are deleted.
+- **This removed the fixed 20 Dec 2026 19:45 fixture**, which would have become "the past" tonight. The only fixed date
+  left is in the `__str__` test, which only formats a time.
+- `catalog/tests/test_factories.py` (5 tests): related objects, upcoming by default, uniqueness, `__` overrides,
+  `.build()`, hashed passwords.
+- `docs/daily/day-06.md` written.
+
+**Verified**
+- 174 tests pass; ruff clean; `check` clean; no missing migrations; the schema validates.
+- The tests stayed the same apart from data setup. One needed its theatre name stated explicitly, because it had
+  relied on the old helper's default.
+
+**Concepts to study**
+- Factories vs fixtures: fixtures are named shared objects; factories make any number of objects with only the
+  relevant fields spelled out.
+- `Sequence`, `LazyAttribute`, `LazyFunction`, `SubFactory`, `__` overrides, `.build()` vs `.create()`,
+  `create_batch`.
+
+**Decisions and trade-offs**
+- The factories live in `<app>/tests/factories.py` (test-only code, not shipped).
+- The catalog `conftest.py` keeps a few *named* fixtures (Bengaluru, Kaveri Nights, Aurora), now built with factories,
+  because many readable tests depend on those names.
+- `test_setup.py` still calls `User.objects.create_user` directly, because that test is *about* `create_user`.
 

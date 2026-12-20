@@ -11,6 +11,10 @@ from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
 
 from core.views import frontend_app
 
+# Error pages for URLs that no view handles: JSON for /api/..., Django's usual pages otherwise.
+handler404 = "core.views.not_found"
+handler500 = "core.views.server_error"
+
 urlpatterns = [
     path("admin/", admin.site.urls),
     # The catalogue API: /api/cities/, /api/movies/, /api/theatres/, /api/showtimes/

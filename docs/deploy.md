@@ -67,6 +67,19 @@ unset DATABASE_URL                               # back to your local database
 - **Redeploys** happen automatically on every push to the chosen branch. Migrations run during the build.
 - **Logs:** Render dashboard → the service → Logs.
 
+## Rate limits on the server (added on Day 6)
+
+- **Counters are per worker:** the counters live in each gunicorn worker's memory (`LocMemCache`). With 2 workers, a
+  client effectively gets about twice each limit, and a redeploy resets the counters. Day 9's Redis cache fixes this.
+- **Client IP is not yet trustworthy:** behind Render's proxy, the client IP comes from `X-Forwarded-For`. Until
+  `DJANGO_NUM_PROXIES` is set, a client can put a fake address in that header and dodge the per-IP limits; a test
+  shows this.
+- **How to set it:**
+  1. After the first deploy, check how many addresses Render's proxies add (log `request.META["HTTP_X_FORWARDED_FOR"]`
+     for one of your own requests).
+  2. Set `DJANGO_NUM_PROXIES` to that number in the Render dashboard.
+  - It's not preset, because a wrong value makes everyone share one IP, or trusts a faked one.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |

@@ -12,16 +12,13 @@ select_related turns the lookups into SQL JOINs, so all four tables come back in
 Run with -s to see the printed counts:  pytest catalog/tests/test_n_plus_one.py -s
 """
 
-from datetime import timedelta
-from decimal import Decimal
-
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
 
-from catalog.models import City, Movie, Showtime, Theatre
+from catalog.models import Showtime
 from catalog.serializers import ShowtimeSerializer
+from catalog.tests.factories import ShowtimeFactory
 from catalog.views import ShowtimeViewSet
 
 pytestmark = pytest.mark.django_db
@@ -30,35 +27,11 @@ pytestmark = pytest.mark.django_db
 def create_showtimes(count):
     """`count` showtimes, each with its own movie and theatre (and the theatre's own city).
 
-    Every row points at *different* related objects, the realistic case. (Even with shared
-    objects, Django would still query again per row: each Showtime instance loads its own copy.)
+    ShowtimeFactory's SubFactories create new related objects for every showtime, the realistic
+    case. (Even with shared objects, Django would still query again per row: each Showtime
+    instance loads its own copy.)
     """
-    for index in range(count):
-        city = City.objects.create(
-            source="test", external_id=f"c{index}", name=f"City {index}", slug=f"city-{index}"
-        )
-        theatre = Theatre.objects.create(
-            source="test", external_id=f"t{index}", city=city, name=f"T{index}", area="Centre"
-        )
-        movie = Movie.objects.create(
-            source="test",
-            external_id=f"m{index}",
-            title=f"Movie {index}",
-            language="Hindi",
-            certificate="U",
-            runtime_minutes=120,
-            release_date=timezone.localdate(),
-        )
-        Showtime.objects.create(
-            source="test",
-            external_id=f"s{index}",
-            movie=movie,
-            theatre=theatre,
-            start_time=timezone.now() + timedelta(days=1),
-            language="Hindi",
-            price=Decimal("200"),
-            seats_left=50,
-        )
+    ShowtimeFactory.create_batch(count)
 
 
 def api_queryset():

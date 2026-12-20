@@ -6,6 +6,7 @@ import pytest
 from django.core.management import CommandError, call_command
 
 from catalog.models import City, Movie, Showtime, Theatre
+from catalog.tests.factories import CityFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -94,7 +95,7 @@ def test_running_twice_without_reset_fails_clearly():
 def test_reset_keeps_rows_from_other_sources():
     """--reset only deletes source="seed" rows. Data typed into the admin survives."""
     run_seed()
-    manual_city = City.objects.create(source="manual", external_id="pune", name="Pune", slug="pune")
+    manual_city = CityFactory(source="manual", name="Pune")
 
     run_seed("--reset")
 

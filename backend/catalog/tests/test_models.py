@@ -1,12 +1,17 @@
 """Tests for the catalogue models: database constraints, delete rules, defaults and __str__."""
 
+from datetime import datetime
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
 import pytest
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 
 from catalog.models import City, Movie, Showtime, Theatre
+from catalog.tests.factories import ShowtimeFactory
+
+IST = ZoneInfo("Asia/Kolkata")
 
 # Every test in this file may use the database.
 pytestmark = pytest.mark.django_db
@@ -127,8 +132,16 @@ def test_theatre_str(theatre):
     assert str(theatre) == "Aurora, Bengaluru"
 
 
-def test_showtime_str_uses_indian_time(showtime):
-    """The time is stored in UTC (14:15) but __str__ shows Indian time (19:45)."""
+def test_showtime_str_uses_indian_time(movie, theatre):
+    """The time is stored in UTC (14:15) but __str__ shows Indian time (19:45).
+
+    A fixed date is fine here: this test only formats a time, it doesn't ask the API for
+    upcoming shows.
+    """
+    showtime = ShowtimeFactory(
+        movie=movie, theatre=theatre, start_time=datetime(2026, 12, 20, 19, 45, tzinfo=IST)
+    )
+
     showtime.refresh_from_db()  # the value read back from PostgreSQL is in UTC
     assert showtime.start_time.hour == 14
     assert str(showtime) == "Kaveri Nights at Aurora on 2026-12-20 19:45"

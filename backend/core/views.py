@@ -1,8 +1,37 @@
-"""Serving the built React app from Django (used in production, see settings.FRONTEND_DIST)."""
+"""Project-wide views: the built React app, and JSON error pages for /api/ URLs."""
 
 from django.conf import settings
-from django.http import HttpResponse, HttpResponseNotFound
+from django.http import HttpResponse, HttpResponseNotFound, JsonResponse
+from django.views import defaults
 from django.views.decorators.http import require_safe
+
+from core.exceptions import SERVER_ERROR_MESSAGE, error_body
+
+
+def is_api_request(request):
+    """True for URLs under /api/, whose clients expect JSON, never an HTML page."""
+    return request.path.startswith("/api/")
+
+
+def not_found(request, exception):
+    """Django's 404 page (handler404 in urls.py), for URLs that match no route at all.
+
+    API views never get here: DRF's exception handler formats their 404s. This covers typos like
+    /api/citys/, which no view handles. Only used when DEBUG is False.
+    """
+    if is_api_request(request):
+        return JsonResponse(error_body("not_found", "Not found."), status=404)
+    return defaults.page_not_found(request, exception)
+
+
+def server_error(request):
+    """Django's 500 page (handler500 in urls.py), for crashes outside DRF views (e.g. middleware).
+
+    Django logs the traceback itself (logger "django.request") before calling this.
+    """
+    if is_api_request(request):
+        return JsonResponse(error_body("server_error", SERVER_ERROR_MESSAGE), status=500)
+    return defaults.server_error(request)
 
 
 @require_safe  # GET and HEAD only

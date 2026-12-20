@@ -1,14 +1,12 @@
 import { ApiError } from "../api.js";
 
-// Turns an API error into { fieldName: ["message", ...], _form: ["message", ...] }.
+// Turns an API error into { fieldName: ["message", ...], _form: ["message", ...] } for a form.
+// Field problems show under their inputs; anything else (wrong password, CSRF, throttling)
+// shows once at the top of the form.
 export function errorsFrom(error) {
   if (!(error instanceof ApiError)) return { _form: ["Network error. Is the backend running?"] };
-  const body = error.body || {};
-  if (error.status === 400 && typeof body === "object") {
-    const { non_field_errors, detail, ...fields } = body;
-    return { ...fields, _form: [...(non_field_errors || []), ...(detail ? [detail] : [])] };
-  }
-  return { _form: [body.detail || error.message] };
+  const hasFieldErrors = Object.keys(error.fields).length > 0;
+  return { ...error.fields, _form: hasFieldErrors ? [] : [error.message] };
 }
 
 export function FieldErrors({ messages }) {

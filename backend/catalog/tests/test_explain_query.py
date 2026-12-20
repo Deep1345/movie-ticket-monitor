@@ -5,15 +5,12 @@ assert a particular plan shape. They check the command runs the right query, pri
 plan, and, most importantly, that dropped indexes always come back.
 """
 
-from datetime import timedelta
-from decimal import Decimal
 from io import StringIO
 
 import pytest
 from django.core.management import CommandError, call_command
 from django.utils import timezone
 
-from catalog.models import Showtime
 from catalog.query_plans import (
     DAY1_INDEXES,
     explain,
@@ -21,23 +18,15 @@ from catalog.query_plans import (
     showtime_index_names,
     showtime_list_queryset,
 )
+from catalog.tests.factories import ShowtimeFactory
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
 def upcoming_show(movie, theatre):
-    """One showtime tomorrow (relative to now, so it's always 'upcoming')."""
-    return Showtime.objects.create(
-        source="test",
-        external_id="explain-1",
-        movie=movie,
-        theatre=theatre,
-        start_time=timezone.now() + timedelta(days=1),
-        language="Hindi",
-        price=Decimal("250"),
-        seats_left=40,
-    )
+    """One showtime tomorrow (the factory's default, so it's always 'upcoming')."""
+    return ShowtimeFactory(movie=movie, theatre=theatre)
 
 
 def run(*args):

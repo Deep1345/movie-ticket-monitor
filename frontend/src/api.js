@@ -1,10 +1,15 @@
 // Tiny wrapper around fetch for the Django API. Same origin (via the Vite proxy), so the
 // session cookie is sent automatically.
 
+// Every API error has the body {"error": {"code", "message", "fields"}} (backend core/exceptions.py).
+// ApiError keeps the status and those three parts, so pages can react to them.
 export class ApiError extends Error {
   constructor(status, body) {
-    super(body?.detail || `Request failed (${status})`);
+    const error = body?.error || {};
+    super(error.message || `Request failed (${status})`);
     this.status = status;
+    this.code = error.code || "unknown";
+    this.fields = error.fields || {};
     this.body = body;
   }
 }
