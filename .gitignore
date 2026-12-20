@@ -23,3 +23,6 @@ db.sqlite3
 .ruff_cache/
 .coverage
 htmlcov/
+
+# Django collectstatic output (built on the server)
+backend/staticfiles/

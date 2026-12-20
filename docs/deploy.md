@@ -1,0 +1,84 @@
+# Hosting on Render (app) + Neon (database), free tiers
+
+One public address serves everything: the React UI, `/api/`, `/admin/` and `/api/docs/`.
+
+```
+browser ──https──> Render (gunicorn + Django + WhiteNoise) ──TLS──> Neon (PostgreSQL)
+                    ├─ /api/...      the API
+                    ├─ /admin/...    Django admin
+                    ├─ /static/...   admin CSS/JS (collectstatic)
+                    └─ everything else → the built React app (frontend/dist/index.html)
+```
+
+**Free-tier behaviour to expect.** These limits are from late 2026; check the providers' pricing pages.
+
+- **Render:** the app **sleeps after 15 minutes** without visits, and the first visit afterwards takes about a minute.
+- **Neon:** the database pauses after 5 minutes idle and wakes in about a second.
+- **Fine for a demo:** open the link a minute before you show it.
+
+## What is in the repo for this
+
+| File | Purpose |
+| --- | --- |
+| `render.yaml` | Describes the Render service: free plan, build and start commands, environment variables. Render **generates a new `DJANGO_SECRET_KEY`** itself, so the local key is never used on the server. |
+| `build.sh` | Runs on every deploy: `pip install`, `npm ci && npm run build`, `collectstatic`, `migrate`. |
+| `backend/config/settings.py` | `DATABASE_URL` (Neon); Render's hostname auto-allowed; `DJANGO_SECURE=True` switches on HTTPS redirect, secure cookies and HSTS; WhiteNoise serves static files and the React build. |
+| `backend/core/views.py` | `frontend_app`: returns the React `index.html` for page URLs like `/cities/mumbai`. |
+
+## One-time setup (about 15 minutes)
+
+### 1. Neon: create the database
+1. Sign up at neon.com (free plan) and create a project, e.g. `movie-ticket-monitor`. Pick a region close to the
+   Render region you'll choose (e.g. Singapore for India, if both offer it).
+2. On the project dashboard, click **Connect**. Switch **off** "Connection pooling", and copy the connection string.
+   It looks like `postgresql://user:password@ep-xxxx.region.aws.neon.tech/neondb?sslmode=require`.
+   - Why not pooling: Neon's pooler uses PgBouncer in "transaction mode", which doesn't fit Django's persistent
+     connections. The direct connection is right for one small app.
+3. Treat that string like a password: don't commit it or paste it into chats.
+
+### 2. Render: create the service from the blueprint
+1. Push the branch to GitHub (already done for `day-00-setup`). Render deploys one branch; using `main` is usual, so
+   merge your work into `main` first, or pick `day-00-setup` in step 4.
+2. Sign up at render.com and connect your GitHub account. Give it access to the `movie-ticket-monitor` repo, which
+   is fine even though it's private.
+3. **New → Blueprint**, then select the repo. Render reads `render.yaml`.
+4. It asks for `DATABASE_URL`: paste the Neon string from step 1. Choose the branch, then **Apply**.
+5. Watch the deploy log: Python packages → React build → collectstatic → migrate → "Your service is live".
+6. Open `https://<service-name>.onrender.com`.
+
+### 3. Load data and an admin account
+Render's free plan has no shell, so run these **from your laptop against Neon**. `DATABASE_URL` in the environment
+takes priority over the `DB_*` values in `.env`:
+
+```bash
+cd backend
+export DATABASE_URL='postgresql://...neon...?sslmode=require'   # paste yours
+../.venv/bin/python manage.py seed_data          # 5 cities, 12 movies, 30 theatres, 1,680 shows
+../.venv/bin/python manage.py createsuperuser    # for https://<service>.onrender.com/admin/
+unset DATABASE_URL                               # back to your local database
+```
+
+## Keeping it working
+
+- **Showtimes run out after a week.** The seed creates shows for today plus 6 days, and past shows are hidden. Until
+  the Day 16–19 ingestion keeps data fresh, refresh the demo with
+  `DATABASE_URL='...' ../.venv/bin/python manage.py seed_data --reset`.
+  `--reset` deletes only seed catalogue rows (`source="seed"`); user accounts stay.
+- **Redeploys** happen automatically on every push to the chosen branch. Migrations run during the build.
+- **Logs:** Render dashboard → the service → Logs.
+
+## Troubleshooting
+
+| Symptom | Likely cause |
+| --- | --- |
+| `DisallowedHost` / 400 Bad Request | You added a custom domain: add it to `DJANGO_ALLOWED_HOSTS` and `https://…` to `DJANGO_CSRF_TRUSTED_ORIGINS`. |
+| Login says "CSRF Failed: Origin checking failed" | Same as above, for a custom domain. |
+| Build fails at `npm ci` | `package-lock.json` is out of date: run `npm install` locally and commit the lock file. |
+| Build fails at `migrate` | `DATABASE_URL` is missing or wrong in Render → Environment. |
+| Python version error | Set `PYTHON_VERSION` in `render.yaml` to a full version Render supports, e.g. `3.13.x`. |
+| Site very slow on first visit | The free instance was asleep. That's normal. |
+
+## Later (Day 15+)
+
+Celery, Redis and websockets don't fit free PaaS tiers well. Once Docker Compose exists, move to one VPS (Oracle
+Cloud "Always Free" or a small paid VPS) running `docker compose up` behind Caddy for HTTPS.

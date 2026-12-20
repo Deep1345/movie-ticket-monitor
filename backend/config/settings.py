@@ -34,6 +34,18 @@ DEBUG = env.bool("DJANGO_DEBUG", default=False)
 
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
+# Full origins (scheme + host) allowed to send POSTs with a CSRF token, e.g.
+# https://movies.example.com. Only needed when the browser's address differs from the host
+# Django sees; same-origin requests are trusted automatically.
+CSRF_TRUSTED_ORIGINS = env.list("DJANGO_CSRF_TRUSTED_ORIGINS", default=[])
+
+# Hosting on Render: Render sets RENDER_EXTERNAL_HOSTNAME (e.g. movie-ticket-monitor.onrender.com)
+# on its servers, so the site's own address is allowed without configuring it by hand.
+RENDER_EXTERNAL_HOSTNAME = env("RENDER_EXTERNAL_HOSTNAME", default=None)
+if RENDER_EXTERNAL_HOSTNAME:
+    ALLOWED_HOSTS.append(RENDER_EXTERNAL_HOSTNAME)
+    CSRF_TRUSTED_ORIGINS.append(f"https://{RENDER_EXTERNAL_HOSTNAME}")
+
 
 # Application definition
 
@@ -59,6 +71,9 @@ AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    # Serves static files (admin CSS, the built React app) straight from Django in production,
+    # without a separate web server. Must come right after SecurityMiddleware.
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -96,17 +111,28 @@ WSGI_APPLICATION = "config.wsgi.application"
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.postgresql",
-        "NAME": env("DB_NAME", default="movie_monitor"),
-        "USER": env("DB_USER", default="movie_user"),
-        "PASSWORD": env("DB_PASSWORD"),
-        # From Day 15, Docker Compose sets DB_HOST to the postgres service name.
-        "HOST": env("DB_HOST", default="localhost"),
-        "PORT": env("DB_PORT", default="5432"),
+if env("DATABASE_URL", default=None):
+    # Hosted database (e.g. Neon): one URL holds everything, like
+    #   postgresql://user:password@host/dbname?sslmode=require
+    # env.db() splits it into the dictionary Django expects; ?sslmode=require becomes an option.
+    DATABASES = {"default": env.db("DATABASE_URL")}
+    # Reuse a database connection for up to 60 s instead of opening one per request (opening a
+    # TLS connection to a hosted database is slow), and check it still works before reusing it.
+    DATABASES["default"]["CONN_MAX_AGE"] = 60
+    DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
+else:
+    # Local development: separate DB_* variables from .env.
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.postgresql",
+            "NAME": env("DB_NAME", default="movie_monitor"),
+            "USER": env("DB_USER", default="movie_user"),
+            "PASSWORD": env("DB_PASSWORD"),
+            # From Day 15, Docker Compose sets DB_HOST to the postgres service name.
+            "HOST": env("DB_HOST", default="localhost"),
+            "PORT": env("DB_PORT", default="5432"),
+        }
     }
-}
 
 
 # Password validation
@@ -145,6 +171,46 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = "static/"
+# `manage.py collectstatic` copies every app's static files (admin CSS/JS, ...) here, and
+# WhiteNoise serves them from here in production.
+STATIC_ROOT = BASE_DIR / "staticfiles"
+
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    # Also writes gzip/brotli-compressed copies during collectstatic, so responses are smaller.
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedStaticFilesStorage"},
+}
+
+# The built React app (`npm run build` writes frontend/dist/). When it exists, WhiteNoise serves
+# its files (/assets/..., /favicon...) at the site root, and core.views.frontend_app returns its
+# index.html for every page URL. So the UI and the API share one address, which keeps session
+# cookies and CSRF simple. In development you use the Vite server instead.
+FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
+if FRONTEND_DIST.is_dir():
+    WHITENOISE_ROOT = FRONTEND_DIST
+
+
+def _is_vite_hashed_asset(path, url):
+    """Vite names built files with a content hash (assets/index-3f2a9c.js): they never change,
+    so browsers may cache them forever. Used by WhiteNoise to set a long cache header."""
+    return url.startswith("/assets/")
+
+
+WHITENOISE_IMMUTABLE_FILE_TEST = _is_vite_hashed_asset
+
+# Production security switches, all on together with DJANGO_SECURE=True (set on the server).
+# Off by default because they require HTTPS, which local development and tests don't use.
+if env.bool("DJANGO_SECURE", default=False):
+    # Render (like most hosts) ends HTTPS at its proxy and forwards plain HTTP to Django, adding
+    # the header X-Forwarded-Proto: https. This tells Django to trust it, so request.is_secure()
+    # is True and CSRF's origin check compares https:// with https://.
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True  # redirect http:// to https://
+    SESSION_COOKIE_SECURE = True  # only send the login cookie over HTTPS
+    CSRF_COOKIE_SECURE = True
+    # HSTS: browsers remember to always use HTTPS for this site. One day to start with; raise it
+    # once everything works (a long value is hard to undo).
+    SECURE_HSTS_SECONDS = 60 * 60 * 24
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

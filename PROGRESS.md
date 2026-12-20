@@ -1057,3 +1057,43 @@ cd backend
 - The FK index `catalog_showtime_movie_id_b429db24` is **redundant**: the composite `(movie_id, start_time)` index
   starts with `movie_id`, so it can answer anything the single-column one can. The same goes for `theatre_id`.
   Removing them (`db_index=False` on the FKs + migration) saves write cost and disk. **Your call**; I haven't changed it.
+
+---
+
+## Hosting prep — Render + Neon (extra, not a plan step)  ✅ Done (code); deploying needs the developer's accounts
+**Date:** 2026-12-20
+
+**What was done**
+- Added `gunicorn==27.0.1` (production app server) and `whitenoise==6.12.0` (static files from Django) to
+  `requirements.txt`. The developer approved both.
+- Settings:
+  - `DATABASE_URL` support via `env.db()` with `CONN_MAX_AGE=60` and health checks; the local `DB_*` variables still work.
+  - `DJANGO_CSRF_TRUSTED_ORIGINS`; Render's `RENDER_EXTERNAL_HOSTNAME` is added to the allowed hosts and trusted origins
+    automatically.
+  - `DJANGO_SECURE=True` switches on the proxy SSL header, the HTTPS redirect, secure cookies and HSTS (1 day).
+  - WhiteNoise middleware and `STATIC_ROOT`; compressed static storage.
+  - `WHITENOISE_ROOT = frontend/dist` (when built), with hashed `/assets/` cached as immutable.
+- `core/views.py` `frontend_app` plus a last catch-all URL: page URLs get the React `index.html` (`no-cache`), while
+  `api/`, `admin/` and `static/` are excluded.
+- `render.yaml` (free web service; Render generates a fresh secret key; `DATABASE_URL` entered in the dashboard),
+  `build.sh`, `engines.node` in `package.json`, `backend/staticfiles/` in `.gitignore`, and a pytest filter for
+  WhiteNoise's "no staticfiles dir" warning.
+- `core/tests/test_frontend_app.py` (11 tests). `docs/deploy.md` has the step-by-step guide.
+
+**Verified**
+- 144 tests pass; ruff is clean.
+- `check --deploy` with production settings leaves only 2 warnings, both deliberate: HSTS include-subdomains and
+  preload, which are wrong for an `onrender.com` subdomain.
+- Production dress rehearsal (gunicorn, `DEBUG=False`, built UI, collectstatic):
+  - Pages, assets (immutable cache), the admin and its CSS, the API and the API's 404 all behaved correctly.
+  - A full CSRF login worked.
+  - With `DJANGO_SECURE=True`: HTTP gives a 301 to https; through the proxy header it returns 200 with Secure cookies
+    and HSTS.
+  - The temporary user was deleted.
+
+**Not done / known gaps**
+- The actual deploy: it needs the developer's Render and Neon accounts (see `docs/deploy.md`).
+- The React build's JS/CSS isn't pre-compressed (WhiteNoise compresses only collectstatic files). The files are small
+  and cached forever.
+- Demo data goes stale after 7 days until ingestion (Days 16–19); re-run `seed_data --reset` against Neon.
+

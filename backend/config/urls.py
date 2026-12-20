@@ -1,12 +1,15 @@
 """Root URL configuration.
 
 The backend is API-first: it serves JSON under /api/ and the Django admin.
-Apart from the admin and the Swagger UI docs page, it renders no HTML.
+Apart from the admin and the Swagger UI docs page, it renders no HTML. In production it also
+hands out the built React app (one static index.html) for every other page URL.
 """
 
 from django.contrib import admin
-from django.urls import include, path
+from django.urls import include, path, re_path
 from drf_spectacular.views import SpectacularAPIView, SpectacularSwaggerView
+
+from core.views import frontend_app
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -19,4 +22,8 @@ urlpatterns = [
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
     # Swagger UI: an interactive web page, built from the schema above, to read and try the API.
     path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
+    # Everything else is a page of the React app (/, /cities/mumbai, /login, ...). The pattern
+    # skips anything starting with api, admin or static, so an unknown /api/... URL still gets
+    # the API's JSON 404 instead of a web page. Must stay last: Django tries patterns in order.
+    re_path(r"^(?!(?:api|admin|static)(?:/|$)).*$", frontend_app, name="frontend"),
 ]
