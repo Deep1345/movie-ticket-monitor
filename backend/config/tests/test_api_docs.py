@@ -30,3 +30,12 @@ def test_schema_is_valid_and_has_no_warnings():
     work out) fail this test, so schema problems are caught as soon as they appear.
     """
     call_command("spectacular", "--validate", "--fail-on-warn", "--file", "/dev/null")
+
+
+def test_swagger_sends_the_current_csrf_cookie(client):
+    """ "Try it out" must read the csrftoken cookie on every request, not a token fixed at page
+    load: logging in rotates the token, so a fixed one breaks the next POST (e.g. logout)."""
+    page = client.get("/api/docs/").content.decode()
+
+    assert "document.cookie.match(/(?:^|; )csrftoken=" in page
+    assert 'request.headers["X-CSRFToken"]' in page

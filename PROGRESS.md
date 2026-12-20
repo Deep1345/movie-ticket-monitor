@@ -1,5 +1,5 @@
 # Progress
-**Current day:** 6 (complete)   **Last completed step:** D06.S3   **Next step:** D07.S1
+**Current day:** 7 (complete, week 1 done)   **Last completed step:** D07.S3   **Next step:** D08.S1
 
 ---
 
@@ -1234,3 +1234,93 @@ cd backend
   because many readable tests depend on those names.
 - `test_setup.py` still calls `User.objects.create_user` directly, because that test is *about* `create_user`.
 
+---
+
+## D07.S1 — Leftovers from days 1–6  ✅ Done
+**Date:** 2026-12-20
+
+**Review of open follow-ups**
+
+| Follow-up | Status |
+| --- | --- |
+| Hide past shows; one error format; 401 for logged-out; city counts; fixed-date fixture | Already resolved (D02.S3, D06.S1, D03.S2, D05.S2, D06.S3) |
+| Swagger "Try it out" POSTs and CSRF | **Fixed today** (see below) |
+| `psycopg` + `psycopg-binary` on two lines | **Tidied today:** `psycopg[binary]==3.3.10` (dry-run install: nothing changes) |
+| Redundant single-column FK indexes on showtime | **Waiting for the developer's decision**; not changed |
+| Rotate the secret key and DB password (they're in commit `3cf2b0b`) | The developer chose to keep them for local use; the server gets its own (Render-generated) |
+| `total_seats` for the "filling fast" rule | Belongs to Day 11 |
+| Swagger assets from a CDN (needs internet) | Would need `drf-spectacular-sidecar`, a new dependency; not done |
+| Register throttle, per-username login throttle | Suggestions only; not done |
+
+**Swagger "Try it out" and CSRF: what was really wrong**
+- The old note guessed that Swagger couldn't send CSRF at all. Testing showed drf-spectacular *does* add `X-CSRFToken`,
+  but with the token **rendered into the page at load time**.
+- `login()` rotates the CSRF token, so in Swagger: login → 200, then logout → **403** "CSRF token ... incorrect",
+  until a page reload.
+- The fix: `SPECTACULAR_SETTINGS["SWAGGER_UI_SETTINGS"]` as a raw JS string (drf-spectacular inserts strings
+  unquoted). It overrides `requestInterceptor` with one that reads the **current** `csrftoken` cookie before every
+  non-GET request, the same as the React `api.js`.
+- Verified:
+  - The rendered page's script parses with `node --check`.
+  - A cookie-driven login → logout sequence gives 200 → **204** (it was 200 → 403).
+  - `config/tests/test_api_docs.py` gained a test for the interceptor.
+  - The probe user was deleted.
+
+**Files**
+- `backend/config/settings.py` (`SWAGGER_UI_SETTINGS`), `backend/config/tests/test_api_docs.py`,
+  `backend/requirements.txt`
+
+**Verified:** 175 tests pass; ruff clean.
+
+---
+
+## D07.S2 — README, architecture doc, coverage report  ✅ Done
+**Date:** 2026-12-20
+
+**What was done**
+- `README.md`: what the project is, the stack, prerequisites, one-time setup (venv, `.env`, role/database with
+  `CREATEDB`, migrate, seed, superuser, npm), how to run both servers, tests/lint/coverage/schema commands, handy
+  commands, the API at a glance, and the project layout.
+- `docs/architecture.md`:
+  - The components (development vs production diagram).
+  - **One request traced end to end:** the movie page's `GET /api/showtimes/?movie=2&city=bengaluru`, through React
+    routing → `apiGetAll` → Vite proxy → each middleware → URL routing → DRF auth/permission/throttle → `get_queryset`,
+    filters, pagination → **the 2 real SQL queries** (captured with `LOG_SQL=True`) → serializer → envelope →
+    middleware out (`Vary`, `nosniff`, `X-Query-Count: 2`) → page 2 → React render.
+  - A "where to look" table.
+- Coverage: added `pytest-cov==7.1.0` to `requirements-dev.txt`. The plan asks for a coverage report; this is a
+  dev-only tool. `[tool.coverage.*]` in `pyproject.toml` enables branch coverage and leaves out migrations, tests,
+  `manage.py` and `wsgi/asgi`.
+- Coverage found one untested path: a view raising **Django's** `PermissionDenied` (not DRF's). Added a test.
+
+**Coverage: 98% (640 statements, 82 branches), 176 tests**
+- Every app module is at 100%.
+- `config/settings.py` is at 76%. The missed lines are production-only branches (`RENDER_EXTERNAL_HOSTNAME`,
+  `DATABASE_URL`, `DJANGO_SECURE`) and the DEBUG-only middleware insert. They're covered by the D06 hosting dress
+  rehearsal, not by automated tests.
+
+**Verified**
+- Every command and flag in the README exists (`seed_data --reset/--seed`, `explain_query --compare`,
+  `spectacular --validate --fail-on-warn`, `pytest --cov-report`), and the doc links resolve.
+- Not done: a from-scratch install on a clean machine. The role/database commands mirror the Day 0 setup.
+- The `htmlcov/` and `.coverage` outputs are git-ignored, and were deleted after the run.
+
+**Files**
+- `README.md`, `docs/architecture.md` — created
+- `backend/pyproject.toml` (coverage config), `backend/requirements-dev.txt` (pytest-cov),
+  `backend/core/tests/test_errors.py` (Django PermissionDenied test)
+
+**Concepts to study**
+- Line vs **branch** coverage: branch coverage also checks that both outcomes of each `if` ran.
+- Coverage shows what *ran*, not what was *checked*: a line can be executed by a test that asserts nothing. Mutation
+  checks (used throughout days 2–6) test the assertions.
+
+---
+
+## D07.S3 — Day 7 notes and the week-1 quiz  [docs]  ✅ Done
+**Date:** 2026-12-20
+- `docs/daily/day-07.md`:
+  - a summary of today and of week 1, and a concepts-by-day table;
+  - the week's common mistakes, and a **10-question week-1 quiz with answers**;
+  - the open Own-it tasks for days 1–6, and a pending decision (the redundant FK indexes);
+  - suggested commits plus the `week-1` tag commands.

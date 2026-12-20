@@ -8,6 +8,7 @@ import json
 import logging
 
 import pytest
+from django.core.exceptions import PermissionDenied as DjangoPermissionDenied
 from django.test import RequestFactory
 from rest_framework import exceptions
 from rest_framework.permissions import AllowAny
@@ -99,6 +100,19 @@ def test_403_missing_csrf_token():
     error = error_of(response)
     assert error["code"] == "permission_denied"
     assert error["message"].startswith("CSRF Failed")
+
+
+def test_403_from_djangos_own_permission_denied():
+    """Plain Django code raises django.core.exceptions.PermissionDenied, not DRF's version.
+    It must come out in the same format."""
+    response = call_view_raising(DjangoPermissionDenied())
+
+    assert response.status_code == 403
+    assert error_of(response) == {
+        "code": "permission_denied",
+        "message": "You do not have permission to perform this action.",
+        "fields": {},
+    }
 
 
 # --- 404, 405 ------------------------------------------------------------------------------------

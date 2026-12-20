@@ -291,6 +291,21 @@ SPECTACULAR_SETTINGS = {
     "VERSION": "0.1.0",
     # Don't list the schema endpoint itself inside the schema.
     "SERVE_INCLUDE_SCHEMA": False,
+    # Swagger UI options. A string is inserted into the page as raw JavaScript, which lets us pass a
+    # function. requestInterceptor runs before every "Try it out" request: it copies the CURRENT
+    # csrftoken cookie into the X-CSRFToken header. (drf-spectacular's built-in version uses the
+    # token from when the page loaded, but logging in rotates the token, so the next POST, e.g.
+    # logout, failed with 403 until a page reload.) The React UI does the same in src/api.js.
+    "SWAGGER_UI_SETTINGS": """{
+      deepLinking: true,
+      requestInterceptor: (request) => {
+        if (!["GET", "HEAD", "OPTIONS", undefined].includes(request.method)) {
+          const match = document.cookie.match(/(?:^|; )csrftoken=([^;]*)/);
+          if (match) request.headers["X-CSRFToken"] = decodeURIComponent(match[1]);
+        }
+        return request;
+      },
+    }""",
     # Run after the schema is built: the first hook is drf-spectacular's default (it names enum
     # types); the second adds our standard error responses (core/schema.py).
     "POSTPROCESSING_HOOKS": [
