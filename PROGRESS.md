@@ -2072,3 +2072,49 @@ open ones. They are listed here so it's clear these weren't hand-written practic
   - the King 100 page shows its poster.
 
 **Live site:** after pushing, run `seed_data --reset` against Neon once to add Ahmedabad and the poster there.
+
+---
+
+## Decision — external alerts: Telegram only (demo)
+**Date:** 2026-12-21
+
+- **Compared:**
+  - **Email** (Brevo or Resend; Render's free plan blocks SMTP, so an HTTPS API would be needed);
+  - **WhatsApp via Twilio** (paid per message, Meta-approved templates only, the Sandbox needs rejoining every
+    3 days);
+  - **Telegram Bot API** (free, our own wording, no phone number stored, no new package).
+- **Chosen:** Telegram only, as a demo channel. It's added to `IMPLEMENTATION_PLAN.md` as Day 11b, right after the
+  alert logic exists (Day 11).
+- Email and WhatsApp aren't planned. The shared `Delivery` table keeps them easy to add later.
+- **Agreed rule:** Telegram only delivers existing notifications. Those exist only when a change matches one of
+  the user's own active watchlists, so in-app and Telegram always show the same alerts. A per-watchlist
+  `telegram` toggle (default on) chooses which watchlists also go to Telegram.
+- Full design with the flow, matching rules, tables and delivery rules: `docs/alerts-design.md`.
+
+---
+
+## UI — professional restyle
+**Date:** 2026-12-21
+
+- **Goal:** a calmer, product-like look. Removed the playful and "demo" styling.
+- **Removed:**
+  - the "Simulated shows" header badge;
+  - the footer line about simulated shows and learning. The footer is now "© TicketMonitor · Showtimes and
+    seat availability across India".
+- **Design system (`styles.css`, rewritten):**
+  - neutral greys with one rose accent; no gradients, glows, tilt or lift-on-hover effects;
+  - smaller radii (6/8/12 px) and subtle shadows;
+  - showtimes marked by a coloured left edge instead of tinted cards.
+- **Emoji replaced** by SVG icons. New icons: `BellIcon`, `AlertCircleIcon`. `Empty` now takes an icon
+  component. The favicon is an SVG ticket.
+- **Header nav:** "Cities", and "Watchlists" when signed in.
+- **Sign in:** a centred card; the poster-wall art panel is gone.
+- **Copy:**
+  - neutral wording throughout ("Sign in", "Create account", "Add to watchlist", "Page not found");
+  - release dates shown as "24 Dec 2026" (new `formatDate`).
+- **Checks:**
+  - `npm run build` passes.
+  - Headless Chrome screenshots in light and dark: home, city, movie, theatre, sign in, watchlists, account
+    and 404. No console errors.
+- **Unchanged:** the README still explains that showtimes are simulated, which is useful for developers, and so
+  does the API docs description.

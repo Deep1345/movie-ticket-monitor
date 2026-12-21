@@ -11,6 +11,9 @@ export const formatTime = (iso) => timeFormat.format(new Date(iso));
 export const dayKey = (iso) => keyFormat.format(new Date(iso));
 
 // "2026-12-19" -> "Sat, 19 Dec"
+// "2026-12-24" -> "24 Dec 2026" (a calendar date, e.g. a release date).
+const fullDateFormat = new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Kolkata" });
+export const formatDate = (key) => fullDateFormat.format(new Date(`${key}T12:00:00+05:30`));
 export const formatDay = (key) => dayFormat.format(new Date(`${key}T12:00:00+05:30`));
 
 export const todayKey = () => keyFormat.format(new Date());

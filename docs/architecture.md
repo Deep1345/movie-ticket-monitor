@@ -147,3 +147,7 @@ the UI's `ApiError` carries those three parts to the page.
 | How many queries does a page cost? | the `X-Query-Count` header, or the runserver log |
 | What plan does PostgreSQL choose? | `python manage.py explain_query --help` |
 | How is an error shaped? | `backend/core/exceptions.py` |
+
+**Alerts:** how a change becomes a user's notification, and later a Telegram message, is in
+[alerts-design.md](alerts-design.md). That covers the matching rules, the tables, and the "only your own
+watchlists" rule.

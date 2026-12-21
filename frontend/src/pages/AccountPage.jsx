@@ -22,10 +22,10 @@ export default function AccountPage() {
       <div className="coming-soon">
         <TicketIcon size={28} />
         <div>
-          <h3>Your watchlists</h3>
+          <h3>Watchlists</h3>
           <p className="muted">
-            Watch a movie, theatre or format. Live alerts, when seats open up, a show starts filling fast or a new
-            showtime appears, are coming soon.
+            Follow a movie, theatre or format and get notified when seats open up, a show starts filling fast or a
+            new showtime is added.
           </p>
           <p>
             <Link to="/watchlists" className="button button-small">

@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router";
 
 import { apiDelete, apiGetAll, apiPatch, apiPost, query } from "../api.js";
 import { FieldErrors, errorsFrom } from "../components/FormErrors.jsx";
+import { BellIcon } from "../components/Icons.jsx";
 import { Empty, ErrorMessage, RowsSkeleton } from "../components/Status.jsx";
 import { EVENT_TYPES, FORMATS, eventTypeLabel, formatDay, formatLabel } from "../format.js";
 import { useApi } from "../useApi.js";
@@ -25,14 +26,12 @@ export default function WatchlistsPage() {
     <>
       <div className="page-heading">
         <div>
-          <h1>My watchlists</h1>
-          <p className="muted">
-            Tell us what you're waiting for. When alerts arrive, you'll hear about matching changes.
-          </p>
+          <h1>Watchlists</h1>
+          <p className="muted">Get notified when shows matching your criteria change.</p>
         </div>
         {!showForm && (
           <button type="button" className="button" onClick={openForm}>
-            + New watchlist
+            New watchlist
           </button>
         )}
       </div>
@@ -52,8 +51,8 @@ export default function WatchlistsPage() {
       {watchlists.loading && !watchlists.data && <RowsSkeleton />}
       {watchlists.error && <ErrorMessage error={watchlists.error} />}
       {watchlists.data?.length === 0 && !showForm && (
-        <Empty icon="🔔" title="No watchlists yet">
-          Create one, or open a movie and press "Watch this movie".
+        <Empty icon={BellIcon} title="No watchlists yet">
+          Create one here, or use "Add to watchlist" on any movie page.
         </Empty>
       )}
       <div className="watchlist-list">

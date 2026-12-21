@@ -38,7 +38,7 @@ export default function LoginPage() {
   }
 
   return (
-    <AuthShell title="Welcome back" subtitle="Log in to manage your watchlists and alerts.">
+    <AuthShell title="Sign in" subtitle="Access your watchlists and alerts.">
     <form className="auth-form" onSubmit={submit}>
       <FieldErrors messages={errors._form} />
       <label className="field">
@@ -58,10 +58,10 @@ export default function LoginPage() {
         <FieldErrors messages={errors.password} />
       </label>
       <button className="button button-block" type="submit" disabled={busy}>
-        {busy ? "Logging in…" : "Log in"}
+        {busy ? "Signing in…" : "Sign in"}
       </button>
       <p className="muted small">
-        No account? <Link to={`/register${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`}>Register</Link>
+        Don't have an account? <Link to={`/register${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`}>Create one</Link>
       </p>
     </form>
     </AuthShell>

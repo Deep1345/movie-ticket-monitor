@@ -393,6 +393,36 @@ Goal: the heart of the project — turning a change into the right alerts, exact
 
 Own it: write the "filling fast" rule (for example, under 20% of seats left).
 
+#### Day 11b — Telegram alerts (added 2026-12-21, developer's request; demo only)
+
+Goal: alerts also arrive as Telegram messages. Telegram only: free, no new dependency, our own wording.
+Email and WhatsApp (Twilio) were compared and dropped for now; see `PROGRESS.md`.
+Full design: `docs/alerts-design.md`.
+
+**Rule:** Telegram only delivers notifications that already exist, and a notification only exists when a change
+matched one of the user's own active watchlists (Day 11 matching). No separate feed and no extra matching. In-app
+and Telegram always show the same alerts.
+
+- **D11b.S1** Database:
+  - `Subscription.telegram` (default `True`): per-watchlist "also send to Telegram";
+  - `TelegramLink` (one per user: chat id, one-time connect code, active);
+  - `Delivery` (notification, channel, status, attempts, sent time, last error; unique on notification +
+    channel), so a failed send can be retried and nothing is sent twice.
+
+  The bot token lives only in environment settings, never in git.
+- **D11b.S2** "Connect Telegram": a one-time deep link `t.me/<bot>?start=<code>`, and a webhook endpoint
+  protected by Telegram's secret-token header that saves the chat id. Disconnect, and switching off automatically
+  when the user blocks the bot (403).
+- **D11b.S3** Sending, after commit, with plain HTTPS calls to the Bot API:
+  - a Delivery is created only when the user is linked and the watchlist has `telegram` on;
+  - grouped, at most one message per user every few minutes;
+  - each line names the watchlist that matched;
+  - retry-safe.
+
+  UI: connect and disconnect on the Account page, and a Telegram toggle per watchlist. Tests with the Telegram API
+  mocked, including "no watchlist match → no Telegram message". Write `docs/daily/day-11b.md`, including how to
+  create the bot with @BotFather.
+
 #### Day 12 — Testing the logic
 
 Goal: the services are proven correct, including under concurrency.

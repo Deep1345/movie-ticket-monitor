@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { apiGetAll, query } from "../api.js";
 import { useParamSetter } from "../components/Filters.jsx";
-import { BuildingIcon, PinIcon, SearchIcon } from "../components/Icons.jsx";
+import { BuildingIcon, FilmIcon, PinIcon, SearchIcon } from "../components/Icons.jsx";
 import Poster from "../components/Poster.jsx";
 import TheatreMap from "../components/LazyTheatreMap.jsx";
 import { hasLocation } from "../location.js";
@@ -26,8 +26,8 @@ export default function CityMovies() {
   const city = cities.data?.find((c) => c.slug === slug);
   if (cities.data && !city) {
     return (
-      <Empty icon="🗺️" title={`We don't know “${slug}” yet`}>
-        <Link to="/">Pick another city</Link>
+      <Empty icon={PinIcon} title="City not found">
+        <Link to="/">Choose another city</Link>
       </Empty>
     );
   }
@@ -51,7 +51,7 @@ export default function CityMovies() {
           <SearchIcon />
           <input
             type="search"
-            placeholder="Search movies…"
+            placeholder="Search movies"
             defaultValue={search}
             onChange={(event) => setParam("search")(event.target.value.trim())}
             aria-label="Search movies by title"
@@ -62,7 +62,7 @@ export default function CityMovies() {
       {movies.loading && !movies.data && <PosterGridSkeleton />}
       {movies.error && <ErrorMessage error={movies.error} />}
       {movies.data && movies.data.length === 0 && (
-        <Empty icon="🍿" title="No movies found">
+        <Empty icon={FilmIcon} title="No movies found">
           {search ? "Try a different search." : "Nothing is scheduled here right now."}
         </Empty>
       )}

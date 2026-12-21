@@ -2,11 +2,11 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { apiGet, apiGetAll, query } from "../api.js";
 import { DateChips, FormatSelect, useParamSetter } from "../components/Filters.jsx";
-import { ClockIcon, PinIcon } from "../components/Icons.jsx";
+import { BellIcon, ClockIcon, PinIcon, TicketIcon } from "../components/Icons.jsx";
 import Poster, { posterVars } from "../components/Poster.jsx";
 import ShowtimeChip from "../components/ShowtimeChip.jsx";
 import { Empty, ErrorMessage, RowsSkeleton, StatusLegend } from "../components/Status.jsx";
-import { dayKey, formatDay, formatRuntime, groupBy } from "../format.js";
+import { dayKey, formatDate, formatDay, formatRuntime, groupBy } from "../format.js";
 import { useApi } from "../useApi.js";
 
 export default function MovieShowtimes() {
@@ -59,13 +59,13 @@ export default function MovieShowtimes() {
                 <span className="pill">
                   <ClockIcon size={14} /> {formatRuntime(m.runtime_minutes)}
                 </span>
-                <span className="pill">Released {m.release_date}</span>
+                <span className="pill">Released {formatDate(m.release_date)}</span>
               </div>
               {/* Opens the watchlist form with this movie (and city, if chosen) filled in.
                   Logged-out visitors are sent to log in first, then come back here. */}
               <div className="hero-actions">
                 <Link to={`/watchlists${query({ new: 1, movie: m.id, city })}`} className="button">
-                  🔔 Watch this movie
+                  <BellIcon size={16} /> Add to watchlist
                 </Link>
               </div>
             </div>
@@ -99,7 +99,7 @@ export default function MovieShowtimes() {
       {showtimes.loading && !showtimes.data && <RowsSkeleton />}
       {showtimes.error && <ErrorMessage error={showtimes.error} />}
       {showtimes.data && showtimes.data.length === 0 && (
-        <Empty icon="🎟️" title="No upcoming shows">
+        <Empty icon={TicketIcon} title="No upcoming shows">
           Try another date, format or city.
         </Empty>
       )}

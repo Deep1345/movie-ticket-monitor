@@ -1,5 +1,6 @@
 import { ApiError } from "../api.js";
 import { STATUS_LABELS } from "../format.js";
+import { FilmIcon } from "./Icons.jsx";
 
 export function StatusBadge({ status }) {
   return (
@@ -55,15 +56,18 @@ export function ErrorMessage({ error }) {
       : error?.message || "Something went wrong.";
   return (
     <div className="notice notice-error" role="alert">
-      <strong>Oops.</strong> {text}
+      {text}
     </div>
   );
 }
 
-export function Empty({ icon = "🎞️", title, children }) {
+// `icon` is an icon component from Icons.jsx, e.g. <Empty icon={TicketIcon} title="…" />.
+export function Empty({ icon: IconComponent = FilmIcon, title, children }) {
   return (
     <div className="empty-state">
-      <div className="empty-icon">{icon}</div>
+      <div className="empty-icon">
+        <IconComponent size={22} />
+      </div>
       {title && <h3>{title}</h3>}
       {children && <p className="muted">{children}</p>}
     </div>

@@ -2,7 +2,7 @@ import { Link, useParams, useSearchParams } from "react-router";
 
 import { apiGet, apiGetAll, query } from "../api.js";
 import { DateChips, useParamSetter } from "../components/Filters.jsx";
-import { BuildingIcon, PinIcon } from "../components/Icons.jsx";
+import { BuildingIcon, PinIcon, TicketIcon } from "../components/Icons.jsx";
 import Poster from "../components/Poster.jsx";
 import TheatreMap from "../components/LazyTheatreMap.jsx";
 import { directionsUrl, hasLocation } from "../location.js";
@@ -52,7 +52,7 @@ export default function TheatrePage() {
             )}
             {t && hasLocation(t) && (
               <a className="button button-small" href={directionsUrl(t)} target="_blank" rel="noreferrer">
-                Get directions ↗
+                Get directions
               </a>
             )}
           </div>
@@ -68,7 +68,7 @@ export default function TheatrePage() {
       {showtimes.loading && !showtimes.data && <RowsSkeleton />}
       {showtimes.error && <ErrorMessage error={showtimes.error} />}
       {showtimes.data && showtimes.data.length === 0 && (
-        <Empty icon="🎟️" title="No upcoming shows">
+        <Empty icon={TicketIcon} title="No upcoming shows">
           Try another date.
         </Empty>
       )}

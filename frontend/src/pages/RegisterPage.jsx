@@ -34,7 +34,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <AuthShell title="Create your account" subtitle="It takes ten seconds. No spam, ever.">
+    <AuthShell title="Create your account" subtitle="Track showtimes and get notified when seats open up.">
     <form className="auth-form" onSubmit={submit}>
       <FieldErrors messages={errors._form} />
       <label className="field">
@@ -64,10 +64,10 @@ export default function RegisterPage() {
         <FieldErrors messages={errors.password} />
       </label>
       <button className="button button-block" type="submit" disabled={busy}>
-        {busy ? "Creating account…" : "Register"}
+        {busy ? "Creating account…" : "Create account"}
       </button>
       <p className="muted small">
-        Already have an account? <Link to={`/login${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`}>Log in</Link>
+        Already have an account? <Link to={`/login${next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`}>Sign in</Link>
       </p>
     </form>
     </AuthShell>

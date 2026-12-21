@@ -2,7 +2,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { useAuth } from "../auth.jsx";
 import { useTheme } from "../theme.js";
-import { LogOutIcon, MoonIcon, SunIcon } from "./Icons.jsx";
+import { LogOutIcon, MoonIcon, SunIcon, TicketIcon } from "./Icons.jsx";
 
 function ThemeToggle() {
   const { theme, toggle } = useTheme();
@@ -26,10 +26,10 @@ function UserMenu() {
     return (
       <div className="user-menu">
         <Link to={`/login${next}`} className="button button-ghost">
-          Log in
+          Sign in
         </Link>
         <Link to={`/register${next}`} className="button">
-          Sign up
+          Create account
         </Link>
       </div>
     );
@@ -42,9 +42,6 @@ function UserMenu() {
 
   return (
     <div className="user-menu">
-      <NavLink to="/watchlists" className="header-link">
-        Watchlists
-      </NavLink>
       <NavLink to="/account" className="user-chip">
         <span className="avatar">{(user.first_name || user.username).slice(0, 1).toUpperCase()}</span>
         <span className="user-name">{user.first_name || user.username}</span>
@@ -58,19 +55,27 @@ function UserMenu() {
 
 export default function Layout() {
   const location = useLocation();
+  const { user } = useAuth();
   return (
     <>
       <header className="site-header">
         <div className="header-inner">
           <Link to="/" className="brand">
-            <span className="brand-mark">▶</span>
-            <span className="brand-text">
-              Ticket<strong>Monitor</strong>
+            <span className="brand-mark">
+              <TicketIcon size={16} />
             </span>
+            <span className="brand-text">TicketMonitor</span>
           </Link>
-          <span className="synthetic-label" title="Real cinemas and films; showtimes, prices and seats are simulated">
-            Simulated shows
-          </span>
+          <nav className="main-nav" aria-label="Main">
+            <NavLink to="/" end className="header-link">
+              Cities
+            </NavLink>
+            {user && (
+              <NavLink to="/watchlists" className="header-link">
+                Watchlists
+              </NavLink>
+            )}
+          </nav>
           <div className="header-spacer" />
           <ThemeToggle />
           <UserMenu />
@@ -81,7 +86,10 @@ export default function Layout() {
         <Outlet />
       </main>
       <footer className="site-footer">
-        Real cinemas and films · Showtimes, prices and seats are simulated, not bookable · Built for learning Django, DRF & React
+        <div className="footer-inner">
+          <span>© {new Date().getFullYear()} TicketMonitor</span>
+          <span className="muted">Showtimes and seat availability across India</span>
+        </div>
       </footer>
     </>
   );

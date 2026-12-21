@@ -31,7 +31,6 @@ export default function Poster({ title, certificate, language, src, size = "md" 
       style={posterVars(title)}
       aria-hidden="true"
     >
-      <div className="poster-shine" />
       <div className="poster-title">{title}</div>
       {language && size !== "sm" && <span className="poster-lang">{language}</span>}
       {showImage && (
