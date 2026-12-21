@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "core.apps.CoreConfig",
     "accounts.apps.AccountsConfig",
     "catalog.apps.CatalogConfig",
+    "watchlists.apps.WatchlistsConfig",
 ]
 
 # Use our own User model (accounts/models.py) instead of Django's built-in one.

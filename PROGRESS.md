@@ -1,5 +1,5 @@
 # Progress
-**Current day:** 7 (complete, week 1 done)   **Last completed step:** D07.S3   **Next step:** D08.S1
+**Current day:** 8 (complete)   **Last completed step:** D08.S4   **Next step:** D09.S1
 
 ---
 
@@ -1498,3 +1498,207 @@ open ones. They are listed here so it's clear these weren't hand-written practic
   - All 12 tile `<img>` elements on the city page carry the attribute.
 - **Lesson:** headless-Chrome screenshots had shown working tiles, so they missed this. Check the tile responses
   themselves.
+
+---
+
+## D08.S1 — `watchlists` app and the `Subscription` model  ✅ Done
+**Date:** 2026-12-21
+
+**What was done**
+- New app `watchlists` with `Subscription`.
+  - `user` (CASCADE) and a required `city`; optional `movie`, `theatre`, `format`, `date_from`, `date_to`.
+  - `event_types` is a PostgreSQL `ArrayField` of the change types; `is_active` and `created_at`.
+  - Empty means "any" for every optional field, and `[]` means "all event types".
+- `EventType` choices are defined once in `watchlists/models.py`. The Day 10 `alerts` app will reuse them.
+- Database rules:
+  - A `CheckConstraint` makes `date_to >= date_from`.
+  - `city`, `movie` and `theatre` use **PROTECT**.
+  - Ordered newest first.
+- Admin with a list, filters, search, autocomplete and `list_select_related`.
+- **`seed_data --reset` now updates the catalogue in place** with an upsert on `(source, external_id)` and replaces
+  only the showtimes. Catalogue ids stay stable, so watchlists stay valid across the weekly demo refresh.
+  - A seed row that was dropped from the lists is deleted.
+  - If a watchlist still uses that row, the reset stops with a clear error and changes nothing.
+
+**Files**
+- `backend/watchlists/` — created: `apps.py`, `models.py`, `admin.py`, `migrations/0001_initial.py`,
+  `tests/factories.py`, `tests/test_models.py`
+- `backend/config/settings.py` — changed: `watchlists` in `INSTALLED_APPS`
+- `backend/catalog/management/commands/seed_data.py` — changed: `upsert()`, `remove_old_rows()`, and `save_*`
+  replace `delete_seed_data()` and `create_*`
+- `backend/catalog/tests/test_seed_data.py` — changed: 4 tests that reset keeps ids, updates in place, removes
+  dropped rows and refuses to delete rows still in use
+
+**How to verify**
+- `cd backend && ../.venv/bin/python manage.py sqlmigrate watchlists 0001` shows `"event_types" varchar(30)[]` and
+  the `CHECK (... "date_to" >= "date_from")`.
+- `../.venv/bin/pytest watchlists catalog/tests/test_seed_data.py -q` passes.
+- On the dev database, King and PVR Sathyam keep ids 37 and 109 across `seed_data --reset`.
+
+**Concepts to study**
+- `ArrayField`: a list in one PostgreSQL column. It suits a short, fixed set of choices, and you can query it with
+  `__contains`. `default=list` gives each row its own empty list.
+- `on_delete`: CASCADE for things that belong to a user, PROTECT for shared data that others depend on.
+- Upsert (`INSERT ... ON CONFLICT DO UPDATE`), done with `bulk_create(update_conflicts=True, unique_fields=...)`.
+  It needs a unique constraint to detect the conflict.
+- Defence in depth: the serializer (S2) gives friendly errors, and the `CheckConstraint` guards everything else.
+
+**Decisions and trade-offs**
+- A dedicated `EventType` list, rather than waiting for Day 10, because the array needs choices now. Day 10 imports
+  it, so there is one source of truth.
+- PROTECT, not CASCADE, on the catalogue links. CASCADE would have wiped every user's watchlists on each
+  `seed_data --reset`. PROTECT made `--reset` fail, which is why the seed command now upserts.
+- Showtimes are still delete-and-recreate. Nothing user-owned points at them yet; Day 10 events will, and
+  ingestion (Days 16–19) updates in place.
+- Only the FK indexes Django adds automatically. The Day 11 matching query will decide which composite index is
+  worth adding.
+
+**Suggestions / follow-ups** (not done)
+- After deploying, `seed_data --reset` on Neon will use the new in-place refresh. The first run after this change
+  updates rows rather than recreating them; the ids from today's seed stay.
+
+---
+
+## D08.S2 — Watchlist serializer validation  ✅ Done
+**Date:** 2026-12-21
+
+**What was done**
+- `SubscriptionSerializer`.
+  - Input: `city` (required), and optionally `movie`, `theatre`, `format`, `date_from`, `date_to`, `event_types`
+    and `is_active`.
+  - Output adds `id`, `created_at`, and read-only `city_name`, `movie_title` and `theatre_name`.
+- `user` is deliberately not a field, so a client can't create or move a watchlist into someone else's account.
+- `event_types`: a `ListField` of `ChoiceField`s. Unknown types become field errors, and duplicates are removed
+  with the order kept.
+- `validate()` checks two rules, each error under the field to fix:
+  - `date_to >= date_from`, reported on `date_to`;
+  - the theatre must be in the chosen city, reported on `theatre`.
+- **PATCH-safe:** the rules use the saved value (`self.instance`) for any field that wasn't sent.
+
+**Files**
+- `backend/watchlists/serializers.py` — created
+- `backend/watchlists/tests/test_serializers.py` — created: 17 tests (valid input, field errors, PATCH)
+
+**How to verify**
+- `cd backend && ../.venv/bin/pytest watchlists/tests/test_serializers.py -q` gives 17 passed.
+- Mutation check: making `value_of()` ignore the saved values makes the 2 PATCH tests fail. Restored.
+
+**Concepts to study**
+- `validate_<field>()` checks one field; `validate()` checks rules across fields. A dict passed to
+  `ValidationError` puts each message under its field.
+- `partial=True` (PATCH): only the sent fields are in `attrs`, so cross-field rules must look at `self.instance`.
+- `source="movie.title"` with `allow_null=True` follows a foreign key for output, and gives null when it's empty.
+
+**Decisions and trade-offs**
+- The movie isn't required to be showing in the city. "Tell me when Dune arrives in Pune" is the
+  `new_movie_in_city` alert.
+- IDs as input and names as read-only output, instead of nested objects. Writing stays simple, and reading needs
+  no extra requests.
+- Dates in the past are allowed: the plan doesn't ask for that rule, and it is easy to add (see below).
+
+**Suggestions / follow-ups** (not done)
+- Possibly reject a `date_to` in the past, since that watchlist could never alert.
+- The 20-active-watchlists cap is the Day 8 Own-it task, left for the developer.
+
+---
+
+## D08.S3 — `/api/watchlists/` viewset  ✅ Done
+**Date:** 2026-12-21
+
+**What was done**
+- `SubscriptionViewSet` (`ModelViewSet`) at `/api/watchlists/` and `/api/watchlists/{id}/`, mounted in
+  `config/urls.py`.
+- `get_queryset()` returns only `request.user`'s watchlists, with `select_related("city", "movie", "theatre")`.
+  Another user's id is simply not found, so it gives a 404.
+- `perform_create()` saves with `user=request.user`.
+- `permission_classes = [IsAuthenticated]` is written out explicitly.
+- `http_method_names` has no PUT (405), matching the contract's PATCH.
+- The schema summaries are filled in, and there's a `swagger_fake_view` guard for docs generation.
+
+**Files**
+- `backend/watchlists/views.py`, `backend/watchlists/urls.py` — created
+- `backend/config/urls.py` — changed: mounts `watchlists.urls` under `/api/`
+
+**How to verify**
+- Manual run on the dev server with curl, two temporary users (since deleted) and the CSRF token:
+
+  | Step | Result |
+  |---|---|
+  | Logged out | 401 |
+  | Create | 201 (duplicate event type removed) |
+  | Owner lists | 1 result |
+  | Other user lists | empty |
+  | Other user GET, PATCH or DELETE of the owner's watchlist | 404 |
+  | Owner pauses it | 200, `is_active=false` |
+  | Theatre in another city | 400 on `theatre` |
+  | Dates backwards | 400 on `date_to` |
+  | PUT | 405 |
+  | No CSRF token | 403 |
+  | Delete, then GET | 204, then 404 |
+
+- The list ran a fixed 4 queries (session, user, count, page), or 3 when empty.
+- `../.venv/bin/python manage.py spectacular --validate --fail-on-warn` is clean.
+
+**Concepts to study**
+- **Object-level security through the queryset.** Filtering `get_queryset()` by the user protects list, retrieve,
+  update and delete at once, because `get_object()` looks up inside that queryset.
+- **404 vs 403 for other people's objects.** A 403 confirms the id exists; a 404 reveals nothing.
+- `perform_create()` is the hook for values that come from the request, not from the client's JSON.
+
+**Decisions and trade-offs**
+- Kept `GET /api/watchlists/{id}/`, which the contract doesn't list. It's harmless and handy for the UI and tests.
+- No filters on the list (e.g. `?is_active=`), because the contract doesn't ask for them.
+
+**Suggestions / follow-ups** (not done)
+- The 404 message comes from Django and names the model ("No Subscription matches the given query."). A neutral
+  "Not found." for every API 404 would hide internal names.
+
+---
+
+## D08.S4 — Watchlist API tests and Day 8 notes  ✅ Done
+**Date:** 2026-12-21
+
+**What was done**
+- `watchlists/tests/test_api.py` has 18 tests that drive the real endpoints with `APIClient`.
+  - **Another user's watchlist returns 404** for view, edit and delete, and stays unchanged. The 404 is identical
+    to the one for an id that doesn't exist.
+  - **Invalid data returns field errors** in the standard format, for 8 kinds of bad input: no city, unknown city
+    or movie, theatre in another city, dates backwards, not a date, unknown event type, unknown format. Nothing is
+    saved.
+  - Login: 401 when logged out, and 403 for POST without a CSRF token (with a CSRF-enforcing client).
+  - The owner comes from the session, never the body (`"user"` is ignored). The list holds only your own
+    watchlists, newest first.
+  - Pause and resume with PATCH; PATCH rules use the saved values; PUT gives 405; delete gives 204 then 404.
+  - The list runs the same number of queries for 1 watchlist and for 10.
+  - The API docs list exactly GET, POST, PATCH and DELETE.
+- `docs/daily/day-08.md`: summary, a `POST /api/watchlists/` walkthrough, concepts, common mistakes, and a quiz
+  with answers.
+
+**Files**
+- `backend/watchlists/tests/test_api.py` — created
+- `docs/daily/day-08.md` — created
+
+**How to verify**
+- `cd backend && ../.venv/bin/pytest -q` gives **260 passed**. `watchlists` is at 100% coverage (98% overall).
+- `../.venv/bin/ruff check . && ../.venv/bin/ruff format --check .` is clean. `makemigrations --check` reports no
+  changes. `spectacular --validate --fail-on-warn` is clean.
+- `check --deploy` with production settings shows only the 2 known HSTS warnings.
+- Mutation checks:
+  - dropping the `user=` filter from `get_queryset()` makes 6 tests fail;
+  - dropping `select_related()` makes the query-count test fail.
+  - Both were restored.
+
+**Concepts to study**
+- `get_object()` searches inside `get_queryset()`, which is why one filter protects every detail route.
+- Comparing the "someone else's id" response with the "missing id" response proves no information leaks.
+- `CaptureQueriesContext` compares query counts for 1 and 10 rows, which catches N+1 without hard-coding a number.
+
+**Decisions and trade-offs**
+- The invalid-data cases loop inside one test (with the case name in each assert message) rather than a
+  parametrize. `TheatreFactory` needs the database, which isn't available when pytest collects parameters.
+- Most tests use `force_login` (a real session, CSRF skipped by the test client). One test enforces CSRF to prove
+  the protection is on.
+
+**Suggestions / follow-ups** (not done)
+- Own-it: the 20-active-watchlists cap (for the developer).
+- Deploy note: Render runs the new `watchlists` migration automatically on the next deploy.

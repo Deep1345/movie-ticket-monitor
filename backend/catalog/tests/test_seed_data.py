@@ -12,7 +12,8 @@ from django.db.models.functions import TruncDate
 
 from catalog.management.commands.seed_data import FILMS
 from catalog.models import City, Movie, Showtime, Theatre
-from catalog.tests.factories import CityFactory
+from catalog.tests.factories import CityFactory, MovieFactory
+from watchlists.tests.factories import SubscriptionFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -201,3 +202,57 @@ def test_reset_keeps_rows_from_other_sources():
 
     assert City.objects.filter(pk=manual_city.pk).exists()
     assert City.objects.filter(source="seed").count() == 5
+
+
+# --- --reset keeps users' watchlists valid (D08.S1) ----------------------------------------------
+
+
+def test_reset_keeps_catalogue_ids_so_watchlists_stay_valid():
+    run_seed()
+    city = City.objects.get(slug="chennai")
+    movie = Movie.objects.get(title="Dune: Part Three")
+    theatre = Theatre.objects.get(name="PVR Sathyam")
+    watchlist = SubscriptionFactory(city=city, movie=movie, theatre=theatre)
+
+    run_seed("--reset", "--seed", "7")
+
+    watchlist.refresh_from_db()
+    assert (watchlist.city_id, watchlist.movie_id, watchlist.theatre_id) == (
+        city.id,
+        movie.id,
+        theatre.id,
+    )
+    assert Movie.objects.get(pk=movie.id).title == "Dune: Part Three"
+    assert Showtime.objects.filter(theatre=theatre).exists()  # new showtimes were created
+
+
+def test_reset_updates_changed_catalogue_rows_in_place():
+    run_seed()
+    movie = Movie.objects.get(external_id="movie-01")
+    Movie.objects.filter(pk=movie.pk).update(title="Old title")
+
+    run_seed("--reset")
+
+    assert Movie.objects.get(pk=movie.pk).title == FILMS[0].title
+
+
+def test_reset_removes_seed_rows_that_are_no_longer_listed():
+    run_seed()
+    MovieFactory(source="seed", external_id="movie-99", title="Dropped film")
+
+    run_seed("--reset")
+
+    assert not Movie.objects.filter(external_id="movie-99").exists()
+
+
+def test_reset_refuses_to_delete_an_old_row_a_watchlist_still_uses():
+    run_seed()
+    dropped = MovieFactory(source="seed", external_id="movie-99", title="Dropped film")
+    SubscriptionFactory(city=City.objects.first(), movie=dropped)
+
+    with pytest.raises(CommandError, match="still used by"):
+        run_seed("--reset")
+
+    # atomic(): the failed refresh changed nothing, not even the showtimes.
+    assert Movie.objects.filter(pk=dropped.pk).exists()
+    assert Showtime.objects.exists()

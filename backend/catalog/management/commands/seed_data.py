@@ -2,7 +2,7 @@
 
 Usage:
     python manage.py seed_data                  # first time
-    python manage.py seed_data --reset          # delete old seed data and create it again
+    python manage.py seed_data --reset          # refresh: new showtimes, catalogue updated in place
     python manage.py seed_data --reset --seed 7 # a different, but still repeatable, data set
 
 What is real and what is made up:
@@ -12,8 +12,13 @@ What is real and what is made up:
 - MADE UP: every showtime, price, format and seat count. The site says "Synthetic data".
 - Runtime and certificate are confirmed for some films only; the rest are estimates, marked below.
 
-Same seed + same day = exactly the same data. Every row gets source="seed", so --reset only deletes
-rows this command created and never touches data from the admin or a real provider.
+Same seed + same day = exactly the same data. Every row gets source="seed", so --reset only touches
+rows this command created and never data from the admin or a real provider.
+
+How --reset refreshes without breaking users' watchlists: cities, movies and theatres are matched by
+their stable (source, external_id), e.g. "movie-01", and *updated in place*, so their database ids
+never change and watchlists that point at them stay valid. Only the showtimes are deleted and
+created again.
 """
 
 import math
@@ -24,6 +29,7 @@ from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
+from django.db.models import ProtectedError
 from django.utils import timezone
 
 from catalog.models import City, Movie, Showtime, Theatre
@@ -278,7 +284,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--reset",
             action="store_true",
-            help="Delete existing seed data (source='seed') before creating it again.",
+            help="Refresh seed data: replace the showtimes, update the catalogue in place.",
         )
         parser.add_argument(
             "--seed",
@@ -296,15 +302,18 @@ class Command(BaseCommand):
         # atomic(): either everything below is saved, or (on any error) nothing is.
         with transaction.atomic():
             if options["reset"]:
-                self.delete_seed_data()
+                # Nothing outside the catalogue points at a showtime yet, so they are simply
+                # replaced. (From Day 10, alerts point at showtimes; ingestion updates in place.)
+                Showtime.objects.filter(source=SOURCE).delete()
             elif City.objects.filter(source=SOURCE).exists():
                 raise CommandError(
                     "Seed data already exists. Run again with --reset to recreate it."
                 )
 
-            cities = self.create_cities()
-            movies = self.create_movies()
-            theatres = self.create_theatres(cities)
+            cities = self.save_cities()
+            movies = self.save_movies()
+            theatres = self.save_theatres(cities)
+            self.remove_old_rows(cities, movies, theatres)
             showtimes = self.create_showtimes(rng, theatres, movies)
 
         self.stdout.write(
@@ -314,25 +323,51 @@ class Command(BaseCommand):
             )
         )
 
-    def delete_seed_data(self):
-        """Delete seed rows children-first, because Theatre.city uses on_delete=PROTECT."""
-        Showtime.objects.filter(source=SOURCE).delete()
-        Theatre.objects.filter(source=SOURCE).delete()
-        Movie.objects.filter(source=SOURCE).delete()
-        City.objects.filter(source=SOURCE).delete()
-
     # --- Catalogue -------------------------------------------------------------------------------
 
-    def create_cities(self):
-        """Create the five cities. bulk_create inserts them all in one query."""
+    def upsert(self, model, rows, update_fields):
+        """Insert rows, or update the existing row with the same (source, external_id). One query.
+
+        This is an "upsert" (update or insert). In SQL it is
+            INSERT ... ON CONFLICT (source, external_id) DO UPDATE SET <update_fields>
+        It relies on the unique constraint every catalogue model has on (source, external_id)
+        (see ProviderRecord in catalog/models.py). On PostgreSQL, Django fills in each object's
+        id afterwards, whether the row was inserted or updated.
+        """
+        return model.objects.bulk_create(
+            rows,
+            update_conflicts=True,
+            unique_fields=["source", "external_id"],
+            update_fields=[*update_fields, "updated_at"],
+        )
+
+    def remove_old_rows(self, cities, movies, theatres):
+        """Delete seed rows that are no longer in the lists above (e.g. a film was removed).
+
+        Children first, because a theatre's city uses PROTECT. If a user's watchlist still points
+        at a row (also PROTECT), stop with a clear message instead of deleting their data.
+        """
+        for model, kept in ((Theatre, theatres), (Movie, movies), (City, cities)):
+            old = model.objects.filter(source=SOURCE).exclude(id__in=[row.id for row in kept])
+            try:
+                old.delete()
+            except ProtectedError as error:
+                names = ", ".join(sorted({str(obj) for obj in error.protected_objects})[:5])
+                what = model._meta.verbose_name_plural
+                raise CommandError(
+                    f"Can't remove old seed {what}: still used by {names}."
+                ) from error
+
+    def save_cities(self):
+        """Create or update the five cities."""
         cities = [
             City(source=SOURCE, external_id=f"city-{info.slug}", name=info.name, slug=info.slug)
             for info in CITIES
         ]
-        return City.objects.bulk_create(cities)
+        return self.upsert(City, cities, ["name", "slug"])
 
-    def create_movies(self):
-        """Create the films from FILMS, with their real release dates."""
+    def save_movies(self):
+        """Create or update the films from FILMS, with their real release dates."""
         movies = [
             Movie(
                 source=SOURCE,
@@ -346,10 +381,14 @@ class Command(BaseCommand):
             )
             for index, film in enumerate(FILMS, start=1)
         ]
-        return Movie.objects.bulk_create(movies)
+        return self.upsert(
+            Movie,
+            movies,
+            ["title", "language", "certificate", "runtime_minutes", "release_date", "poster_url"],
+        )
 
-    def create_theatres(self, cities):
-        """Create each city's six real cinemas (30 in total), with their map coordinates."""
+    def save_theatres(self, cities):
+        """Create or update each city's six real cinemas (30), with their map coordinates."""
         info_by_slug = {info.slug: info for info in CITIES}
         theatres = [
             Theatre(
@@ -366,7 +405,7 @@ class Command(BaseCommand):
                 info_by_slug[city.slug].cinemas, start=1
             )
         ]
-        return Theatre.objects.bulk_create(theatres)
+        return self.upsert(Theatre, theatres, ["city", "name", "area", "latitude", "longitude"])
 
     # --- Showtimes -------------------------------------------------------------------------------
 

@@ -21,6 +21,8 @@ urlpatterns = [
     path("api/", include("catalog.urls")),
     # The auth API: /api/auth/csrf/, register/, login/, logout/, me/
     path("api/", include("accounts.urls")),
+    # The watchlists API: /api/watchlists/ and /api/watchlists/{id}/ (logged-in users only)
+    path("api/", include("watchlists.urls")),
     # The OpenAPI schema: a machine-readable description of every endpoint (YAML by default,
     # JSON with ?format=json). Tools like Swagger UI and client generators read it.
     path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
