@@ -50,19 +50,29 @@ browser ──https──> Render (gunicorn + Django + WhiteNoise) ──TLS─�
 Render's free plan has no shell, so run these **from your laptop against Neon**. `DATABASE_URL` in the environment
 takes priority over the `DB_*` values in `.env`:
 
+The Neon CLI is linked to project `little-morning-41244450` (`neon init`, 2026-12-21). It saved the Neon settings in
+**`.env.neon`** at the repo root. That file is git-ignored and is **not** `.env`, so local development keeps using
+local PostgreSQL. To run a few commands against Neon, load it in a subshell (the brackets), so it can't leak into
+your other commands:
+
 ```bash
 cd backend
-export DATABASE_URL='postgresql://...neon...?sslmode=require'   # paste yours
-../.venv/bin/python manage.py seed_data          # 5 cities, 30 real cinemas, 11 films, ~2,600 shows
-../.venv/bin/python manage.py createsuperuser    # for https://<service>.onrender.com/admin/
-unset DATABASE_URL                               # back to your local database
+(
+  set -a; source ../.env.neon; set +a              # DATABASE_URL now points at Neon, inside the brackets only
+  ../.venv/bin/python manage.py migrate            # only needed before the first Render deploy has run
+  ../.venv/bin/python manage.py seed_data          # 5 cities, 30 real cinemas, 11 films, ~2,600 shows
+  ../.venv/bin/python manage.py createsuperuser    # for https://<service>.onrender.com/admin/
+)
 ```
+
+Without the CLI, `export DATABASE_URL='...'` with the string from the Neon console works the same (then
+`unset DATABASE_URL`). To refresh `.env.neon` later, run `neon env pull` and move the new lines out of `.env` again.
 
 ## Keeping it working
 
 - **Showtimes run out after a week.** The seed creates shows for today plus 6 days, and past shows are hidden. Until
   the Day 16–19 ingestion keeps data fresh, refresh the demo with
-  `DATABASE_URL='...' ../.venv/bin/python manage.py seed_data --reset`.
+  `(set -a; source ../.env.neon; set +a; ../.venv/bin/python manage.py seed_data --reset)` from `backend/`.
   `--reset` deletes only seed catalogue rows (`source="seed"`); user accounts stay.
 - **Redeploys** happen automatically on every push to the chosen branch. Migrations run during the build.
 - **Logs:** Render dashboard → the service → Logs.

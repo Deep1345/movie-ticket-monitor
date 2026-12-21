@@ -26,3 +26,6 @@ htmlcov/
 
 # Django collectstatic output (built on the server)
 backend/staticfiles/
+
+# Neon CLI link (project/branch ids, added by `neon init`); the Neon secrets are in .env.neon
+.neon
