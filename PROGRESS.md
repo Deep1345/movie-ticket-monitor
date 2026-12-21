@@ -1481,3 +1481,20 @@ open ones. They are listed here so it's clear these weren't hand-written practic
 - Frontend: `pages/RegisterPage.jsx`, `pages/AccountPage.jsx`, `components/Layout.jsx`
 - Docs: new `docs/ui-requests.md`; `docs/daily/day-07.md` (Own-it table: marked done, and corrected `screen_name`
   to belong on `Showtime`)
+
+---
+
+## Fix: map showed "Access blocked" on the live site  ✅ Done
+**Date:** 2026-12-21
+- **Symptom:** on https://movie-ticket-monitor.onrender.com the map tiles showed OpenStreetMap's "Access blocked:
+  app is not following the tile usage policy" picture.
+- **Cause:** OpenStreetMap blocks browser tile requests that carry no `Referer`. Django's
+  `SECURE_REFERRER_POLICY` default (`same-origin`) stops the browser sending our address to any other site.
+- **Fix:** `referrerPolicy="strict-origin-when-cross-origin"` on the Leaflet `TileLayer` only. Tiles now send just
+  our origin (no page path), and the rest of the site keeps the strict policy.
+- **Verified:**
+  - With a browser-like request, no Referer gives the 403 picture (6.7 kB), and our origin as Referer gives the
+    real tile (42 kB).
+  - All 12 tile `<img>` elements on the city page carry the attribute.
+- **Lesson:** headless-Chrome screenshots had shown working tiles, so they missed this. Check the tile responses
+  themselves.

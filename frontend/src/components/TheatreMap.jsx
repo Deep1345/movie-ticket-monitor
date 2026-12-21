@@ -119,7 +119,20 @@ export default function TheatreMap({ theatres, activeId = null, onHover, showLin
       // Zoom with the +/- buttons, double-click or pinch.
       scrollWheelZoom={false}
     >
-      <TileLayer url={TILE_URL} attribution={ATTRIBUTION} maxZoom={19} />
+      {/*
+        referrerPolicy: OpenStreetMap's tile servers BLOCK browser requests that don't say which
+        website they come from (the "Referer" header): they send an "Access blocked" picture
+        instead of the map. Our server tells browsers "Referrer-Policy: same-origin" (Django's
+        safe default), which hides our address from every other site, OpenStreetMap included.
+        This overrides it for the map tiles only: send just our site's address
+        (e.g. https://movie-ticket-monitor.onrender.com/), never the page path.
+      */}
+      <TileLayer
+        url={TILE_URL}
+        attribution={ATTRIBUTION}
+        maxZoom={19}
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
       <FitToPins theatres={located} />
       {located.map((theatre) => (
         <TheatrePin
