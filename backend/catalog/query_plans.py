@@ -11,8 +11,11 @@ Use these from the `explain_query` command, or by hand in `python manage.py shel
 """
 
 from contextlib import contextmanager
+from datetime import datetime, time, timedelta
 
 from django.db import connection, transaction
+from django.db.models import Count
+from django.utils import timezone
 
 from catalog.filters import ShowtimeFilter
 from catalog.models import Showtime
@@ -35,6 +38,38 @@ def showtime_list_queryset(page_size=20, **filters):
     if not filterset.is_valid():
         raise ValueError(f"Invalid filters: {dict(filterset.errors)}")
     return filterset.qs[:page_size]
+
+
+def sold_out_per_theatre_queryset(day=None):
+    """Sold-out shows per theatre on one day (default: tomorrow, Indian time). Day 5 Own-it.
+
+    Gives one row per theatre that has at least one sold-out show, busiest first:
+        {"theatre_id": 79, "theatre__name": "PVR Sathyam", "theatre__city__name": "Chennai",
+         "sold_out": 3}
+
+    How it's built:
+    - .filter(...) picks the sold-out shows of that day.
+    - .values(...) then .annotate(Count) = GROUP BY theatre, counting shows in each group.
+      (values() BEFORE annotate() means "group by these"; after it would mean "select these".)
+    - The day is a time RANGE on start_time (>= midnight, < next midnight) instead of
+      start_time__date=day. __date wraps the column in a function (convert to Indian time, take
+      the date), and PostgreSQL can't use a plain index on start_time through a function. A range
+      compares the raw column, so an index on start_time *could* be used if one existed.
+    """
+    if day is None:
+        day = timezone.localdate() + timedelta(days=1)
+    # Midnight at the start of `day` in Indian time; PostgreSQL compares it in UTC for us.
+    start = datetime.combine(day, time.min, tzinfo=timezone.get_current_timezone())
+    return (
+        Showtime.objects.filter(
+            status=Showtime.Status.SOLD_OUT,
+            start_time__gte=start,
+            start_time__lt=start + timedelta(days=1),
+        )
+        .values("theatre_id", "theatre__name", "theatre__city__name")
+        .annotate(sold_out=Count("id"))
+        .order_by("-sold_out", "theatre__name")
+    )
 
 
 def explain(queryset, analyze=True):

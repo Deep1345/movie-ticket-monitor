@@ -72,6 +72,7 @@ class ShowtimeAdmin(admin.ModelAdmin):
         "movie",
         "theatre",
         "start_time",
+        "screen_name",
         "format",
         "language",
         "price",
@@ -80,7 +81,7 @@ class ShowtimeAdmin(admin.ModelAdmin):
     ]
     # "theatre__city" follows the foreign keys: showtime -> theatre -> city.
     list_filter = ["status", "format", "language", "theatre__city"]
-    search_fields = ["movie__title", "theatre__name"]
+    search_fields = ["movie__title", "theatre__name", "screen_name"]
     date_hierarchy = "start_time"
     # The theatre column prints Theatre.__str__, which includes the city,
     # so we JOIN all three tables (showtime, theatre, city) in one query.

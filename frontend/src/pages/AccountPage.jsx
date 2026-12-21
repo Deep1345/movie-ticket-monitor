@@ -7,10 +7,14 @@ export default function AccountPage() {
   return (
     <>
       <section className="profile-card">
-        <span className="avatar avatar-lg">{user.username.slice(0, 1).toUpperCase()}</span>
+        <span className="avatar avatar-lg">{(user.first_name || user.username).slice(0, 1).toUpperCase()}</span>
         <div>
-          <h1>{user.username}</h1>
-          <p className="muted">{user.email || "No email set"}</p>
+          <h1>{user.first_name || user.username}</h1>
+          {/* With a first name as the heading, still show the username so people know what to log in with. */}
+          <p className="muted">
+            {user.first_name ? `@${user.username} · ` : ""}
+            {user.email || "No email set"}
+          </p>
         </div>
       </section>
       <div className="coming-soon">

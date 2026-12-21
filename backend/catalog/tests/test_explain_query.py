@@ -5,20 +5,23 @@ assert a particular plan shape. They check the command runs the right query, pri
 plan, and, most importantly, that dropped indexes always come back.
 """
 
+from datetime import datetime, time, timedelta
 from io import StringIO
 
 import pytest
 from django.core.management import CommandError, call_command
 from django.utils import timezone
 
+from catalog.models import Showtime
 from catalog.query_plans import (
     DAY1_INDEXES,
     explain,
     indexes_dropped,
     showtime_index_names,
     showtime_list_queryset,
+    sold_out_per_theatre_queryset,
 )
-from catalog.tests.factories import ShowtimeFactory
+from catalog.tests.factories import ShowtimeFactory, TheatreFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -113,3 +116,53 @@ def test_helpers_work_from_the_shell(upcoming_show):
 
     assert list(queryset) == [upcoming_show]
     assert "Execution Time" in explain(queryset)
+
+
+# --- Sold-out shows per theatre (Day 5 Own-it) ---------------------------------------------------
+
+SOLD_OUT = Showtime.Status.SOLD_OUT
+
+
+def at(days_from_today, clock):
+    """An aware datetime `days_from_today` days ahead at `clock` (a time), in Indian time."""
+    day = timezone.localdate() + timedelta(days=days_from_today)
+    return datetime.combine(day, clock, tzinfo=timezone.get_current_timezone())
+
+
+def test_sold_out_per_theatre_counts_only_tomorrows_sold_out_shows(movie, city):
+    busy = TheatreFactory(city=city, name="Busy")
+    quiet = TheatreFactory(city=city, name="Quiet")
+    for clock in (time(0, 30), time(19, 45)):  # 00:30 tomorrow is still tomorrow
+        ShowtimeFactory(movie=movie, theatre=busy, status=SOLD_OUT, start_time=at(1, clock))
+    ShowtimeFactory(movie=movie, theatre=quiet, status=SOLD_OUT, start_time=at(1, time(21, 0)))
+    # None of these count:
+    ShowtimeFactory(movie=movie, theatre=quiet, start_time=at(1, time(10, 0)))  # available
+    ShowtimeFactory(movie=movie, theatre=quiet, status=SOLD_OUT, start_time=at(0, time(23, 59)))
+    ShowtimeFactory(movie=movie, theatre=quiet, status=SOLD_OUT, start_time=at(2, time(0, 0)))
+
+    rows = list(sold_out_per_theatre_queryset())
+
+    assert [(r["theatre__name"], r["sold_out"]) for r in rows] == [("Busy", 2), ("Quiet", 1)]
+    assert rows[0]["theatre__city__name"] == city.name
+
+
+def test_sold_out_per_theatre_for_a_chosen_day(movie, theatre):
+    ShowtimeFactory(movie=movie, theatre=theatre, status=SOLD_OUT, start_time=at(3, time(18, 0)))
+
+    day = timezone.localdate() + timedelta(days=3)
+
+    assert [r["sold_out"] for r in sold_out_per_theatre_queryset(day)] == [1]
+    assert list(sold_out_per_theatre_queryset()) == []  # nothing tomorrow
+
+
+def test_command_explains_the_sold_out_query(upcoming_show):
+    output = run("--sold-out")
+
+    assert "sold-out shows per theatre (tomorrow)" in output
+    assert "GROUP BY" in output  # the SQL is printed
+    assert "actual time=" in output  # and a real EXPLAIN ANALYZE plan
+
+
+def test_command_sold_out_with_a_bad_date_is_an_error():
+    with pytest.raises(CommandError, match="YYYY-MM-DD"):
+        run("--sold-out", "--date", "tomorrow")

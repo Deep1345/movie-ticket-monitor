@@ -43,8 +43,8 @@ function UserMenu() {
   return (
     <div className="user-menu">
       <NavLink to="/account" className="user-chip">
-        <span className="avatar">{user.username.slice(0, 1).toUpperCase()}</span>
-        <span className="user-name">{user.username}</span>
+        <span className="avatar">{(user.first_name || user.username).slice(0, 1).toUpperCase()}</span>
+        <span className="user-name">{user.first_name || user.username}</span>
       </NavLink>
       <button type="button" className="icon-button" onClick={handleLogout} aria-label="Log out" title="Log out">
         <LogOutIcon />

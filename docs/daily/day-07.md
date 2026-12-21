@@ -75,16 +75,17 @@ from React to PostgreSQL and back.
 
 ## 6. Own-it review
 
-Open Own-it tasks from week 1 (yours to do; ask for a review of any of them):
+Own-it tasks from week 1. **Update 2026-12-21:** all six were done by Claude at the developer's request (see
+`PROGRESS.md`, "Week-1 Own-it tasks").
 
-| Day | Task |
-| --- | --- |
-| 1 | Add `screen_name` to `Theatre` (migration, admin, seed) |
-| 2 | Add `?language=` to `/api/showtimes/` |
-| 3 | Accept `first_name` in register and return it from `me` |
-| 4 | In DevTools, match each UI action to its API request |
-| 5 | Query "sold-out shows per theatre for tomorrow" and check its plan with `catalog.query_plans.explain` |
-| 6 | `IsStaffOrReadOnly` permission class with tests |
+| Day | Task | Where |
+| --- | --- | --- |
+| 1 | Add `screen_name` to `Showtime` (migration, admin, seed) | `catalog/models.py`, migration `0003` |
+| 2 | Add `?language=` to `/api/showtimes/` | `catalog/filters.py` |
+| 3 | Accept `first_name` in register and return it from `me` | `accounts/serializers.py`, register form |
+| 4 | In DevTools, match each UI action to its API request | `docs/ui-requests.md` |
+| 5 | Query "sold-out shows per theatre for tomorrow" and check its plan | `query_plans.py`, `explain_query --sold-out` |
+| 6 | `IsStaffOrReadOnly` permission class with tests | `core/permissions.py` |
 
 **Decision needed from you:** Django created separate indexes on `Showtime.movie_id` and `Showtime.theatre_id`, but the
 Day 1 composite indexes start with those same columns and cover them. Dropping the separate ones saves disk and write

@@ -156,6 +156,9 @@ class Showtime(ProviderRecord):
     price = models.DecimalField(max_digits=8, decimal_places=2)
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.AVAILABLE)
     seats_left = models.PositiveIntegerField()
+    # Which hall inside the theatre, e.g. "Screen 2" or "Audi 4". Optional: not every
+    # provider tells us, so blank means "unknown" (CharFields use "" rather than NULL for that).
+    screen_name = models.CharField(max_length=50, blank=True)
 
     class Meta(ProviderRecord.Meta):
         ordering = ["start_time"]

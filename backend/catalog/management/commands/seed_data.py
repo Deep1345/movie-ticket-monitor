@@ -489,4 +489,5 @@ class Command(BaseCommand):
             price=Decimal(price),
             status=status,
             seats_left=seats_left,
+            screen_name=f"Screen {screen}",
         )

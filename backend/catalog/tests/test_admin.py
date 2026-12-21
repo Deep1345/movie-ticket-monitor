@@ -2,7 +2,7 @@
 
 import pytest
 
-from catalog.tests.factories import TheatreFactory
+from catalog.tests.factories import ShowtimeFactory, TheatreFactory
 
 pytestmark = pytest.mark.django_db
 
@@ -23,3 +23,15 @@ def test_theatre_list_shows_which_theatres_are_on_the_map(admin_client):
     # Django's boolean columns render as icon-yes.svg / icon-no.svg images.
     assert html.count("icon-yes.svg") == 1
     assert html.count("icon-no.svg") == 1
+
+
+def test_showtime_list_shows_and_searches_the_screen_name(admin_client):
+    ShowtimeFactory(screen_name="Audi 4")
+    ShowtimeFactory(screen_name="Screen 1")
+
+    response = admin_client.get("/admin/catalog/showtime/", {"q": "audi"})
+
+    html = response.content.decode()
+    assert response.status_code == 200
+    assert "Audi 4" in html
+    assert "Screen 1" not in html

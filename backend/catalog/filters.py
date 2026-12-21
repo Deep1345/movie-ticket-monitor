@@ -71,7 +71,7 @@ class TheatreFilter(django_filters.FilterSet):
 
 
 class ShowtimeFilter(django_filters.FilterSet):
-    """Filters for /api/showtimes/: ?city=, ?movie=, ?theatre=, ?date= and ?format=."""
+    """Filters for /api/showtimes/: ?city=, ?movie=, ?theatre=, ?date=, ?format= and ?language=."""
 
     city = django_filters.CharFilter(
         field_name="theatre__city__slug", help_text="City slug, e.g. 'bengaluru'."
@@ -93,7 +93,16 @@ class ShowtimeFilter(django_filters.FilterSet):
     format = django_filters.ChoiceFilter(
         choices=Showtime.Format.choices, help_text="Screen format."
     )
+    # The language of the *screening*, not the movie's original language: ?language=tamil also
+    # finds Avengers shown dubbed in Tamil. A CharFilter (not a ChoiceFilter like format),
+    # because languages are free text with no fixed list. iexact = case-insensitive exact match.
+    language = django_filters.CharFilter(
+        lookup_expr="iexact",
+        help_text=(
+            "Language of the screening, e.g. 'Tamil' (case-insensitive; includes dubbed shows)."
+        ),
+    )
 
     class Meta:
         model = Showtime
-        fields = ["city", "movie", "theatre", "date", "format"]
+        fields = ["city", "movie", "theatre", "date", "format", "language"]

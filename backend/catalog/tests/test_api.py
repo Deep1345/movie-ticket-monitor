@@ -404,6 +404,36 @@ def test_showtimes_filter_by_format(api_client, pune_theatre):
     assert result_ids(api_client.get("/api/showtimes/", {"format": "IMAX_2D"})) == [imax.id]
 
 
+def test_showtimes_filter_by_language_includes_dubbed_shows(api_client, pune_theatre):
+    """?language= matches the screening's language, so a dubbed show counts."""
+    english_film = MovieFactory(title="Avengers", language="English")
+    tamil_film = MovieFactory(title="Jailer", language="Tamil")
+    dubbed = ShowtimeFactory(movie=english_film, theatre=pune_theatre, language="Tamil")
+    original = ShowtimeFactory(movie=tamil_film, theatre=pune_theatre, language="Tamil")
+    ShowtimeFactory(movie=english_film, theatre=pune_theatre, language="English")
+
+    response = api_client.get("/api/showtimes/", {"language": "Tamil"})
+
+    assert sorted(result_ids(response)) == sorted([dubbed.id, original.id])
+
+
+def test_showtimes_language_filter_ignores_case(api_client, pune_theatre):
+    hindi = ShowtimeFactory(theatre=pune_theatre, language="Hindi")
+    ShowtimeFactory(theatre=pune_theatre, language="Telugu")
+
+    assert result_ids(api_client.get("/api/showtimes/", {"language": "hINDi"})) == [hindi.id]
+
+
+def test_showtimes_unknown_language_gives_an_empty_list(api_client, pune_theatre):
+    """Languages are free text, so an unknown one is simply "no matches", not an error."""
+    ShowtimeFactory(theatre=pune_theatre, language="Hindi")
+
+    response = api_client.get("/api/showtimes/", {"language": "Klingon"})
+
+    assert response.status_code == 200
+    assert result_ids(response) == []
+
+
 def test_showtimes_invalid_format_returns_400(api_client):
     """Also proves ?format= is our filter, not DRF's response-format switch.
 

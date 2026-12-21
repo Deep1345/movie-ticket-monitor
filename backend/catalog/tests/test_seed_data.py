@@ -55,6 +55,7 @@ def snapshot():
                 "price",
                 "status",
                 "seats_left",
+                "screen_name",
             )
         ),
     }
@@ -137,15 +138,22 @@ def test_shows_on_one_screen_never_overlap():
 
     by_screen = defaultdict(list)
     for show in Showtime.objects.select_related("movie"):
-        # external_id = show-<theatre>-s<screen>-<YYYYmmddHHMM>
-        screen = show.external_id.rsplit("-", 2)[1]
-        by_screen[(show.theatre_id, screen)].append(show)
+        by_screen[(show.theatre_id, show.screen_name)].append(show)
 
     for shows in by_screen.values():
         shows.sort(key=lambda show: show.start_time)
         for before, after in pairwise(shows):  # (1st, 2nd), (2nd, 3rd), ...
             ends = before.start_time + timedelta(minutes=before.movie.runtime_minutes)
             assert ends <= after.start_time
+
+
+def test_every_show_has_a_screen_name():
+    run_seed()
+
+    names = set(Showtime.objects.values_list("screen_name", flat=True))
+
+    assert names <= {"Screen 1", "Screen 2", "Screen 3", "Screen 4"}
+    assert {"Screen 1", "Screen 2", "Screen 3"} <= names
 
 
 def test_premium_formats_only_for_big_films():

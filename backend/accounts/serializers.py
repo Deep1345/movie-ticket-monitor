@@ -8,15 +8,22 @@ from .models import User
 
 
 class UserSerializer(serializers.ModelSerializer):
-    """The logged-in user, as returned by register, login and me. Never includes the password."""
+    """The logged-in user, as returned by register, login and me. Never includes the password.
+
+    first_name is "" when the user didn't give one.
+    """
 
     class Meta:
         model = User
-        fields = ["id", "username", "email"]
+        fields = ["id", "username", "email", "first_name"]
 
 
 class RegisterSerializer(serializers.ModelSerializer):
-    """Input for POST /api/auth/register/: {"username", "email", "password"}.
+    """Input for POST /api/auth/register/: {"username", "email", "password", "first_name"}.
+
+    email and first_name are optional. ModelSerializer copies the rules from the model:
+    AbstractUser.first_name has blank=True and max_length=150, so it may be left out or empty,
+    and a longer name is rejected with a field error.
 
     ModelSerializer already checks that the username is valid and not taken (the model has
     unique=True on username). We add Django's password rules on top.
@@ -28,7 +35,7 @@ class RegisterSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = User
-        fields = ["username", "email", "password"]
+        fields = ["username", "email", "password", "first_name"]
 
     def validate(self, attrs):
         """Check the password against settings.AUTH_PASSWORD_VALIDATORS.

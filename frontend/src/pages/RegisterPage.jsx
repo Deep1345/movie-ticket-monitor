@@ -11,7 +11,7 @@ export default function RegisterPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const next = safeNext(searchParams.get("next"));
-  const [form, setForm] = useState({ username: "", email: "", password: "" });
+  const [form, setForm] = useState({ first_name: "", username: "", email: "", password: "" });
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
 
@@ -37,6 +37,11 @@ export default function RegisterPage() {
     <AuthShell title="Create your account" subtitle="It takes ten seconds. No spam, ever.">
     <form className="auth-form" onSubmit={submit}>
       <FieldErrors messages={errors._form} />
+      <label className="field">
+        First name (optional)
+        <input autoComplete="given-name" value={form.first_name} onChange={update("first_name")} maxLength={150} />
+        <FieldErrors messages={errors.first_name} />
+      </label>
       <label className="field">
         Username
         <input autoComplete="username" value={form.username} onChange={update("username")} required />

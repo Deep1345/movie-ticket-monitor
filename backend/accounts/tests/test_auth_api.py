@@ -82,7 +82,12 @@ def test_me_returns_the_logged_in_user(browser, user):
     response = browser.get("/api/auth/me/")
 
     assert response.status_code == 200
-    assert response.json() == {"id": user.id, "username": "asha", "email": "asha@example.com"}
+    assert response.json() == {
+        "id": user.id,
+        "username": "asha",
+        "email": "asha@example.com",
+        "first_name": "",
+    }
 
 
 # --- Login ---------------------------------------------------------------------------------------
@@ -217,7 +222,12 @@ def test_register_creates_a_user_and_logs_them_in(browser):
 
     assert response.status_code == 201
     body = response.json()
-    assert body == {"id": body["id"], "username": "ravi", "email": "ravi@example.com"}
+    assert body == {
+        "id": body["id"],
+        "username": "ravi",
+        "email": "ravi@example.com",
+        "first_name": "",
+    }
     assert "password" not in body
     user = User.objects.get(username="ravi")
     assert user.check_password(PASSWORD)
@@ -275,3 +285,31 @@ def test_logout_ends_the_session(browser, user):
 
 def test_logout_when_already_logged_out_is_fine(browser):
     assert post(browser, "/api/auth/logout/").status_code == 204
+
+
+# --- first_name ----------------------------------------------------------------------------------
+
+
+def test_register_with_first_name_shows_it_in_me(browser):
+    response = post(
+        browser,
+        "/api/auth/register/",
+        {"username": "meera", "password": PASSWORD, "first_name": "Meera"},
+    )
+
+    assert response.status_code == 201
+    assert response.json()["first_name"] == "Meera"
+    assert User.objects.get(username="meera").first_name == "Meera"
+    assert browser.get("/api/auth/me/").json()["first_name"] == "Meera"
+
+
+def test_first_name_longer_than_150_characters_is_rejected(browser):
+    response = post(
+        browser,
+        "/api/auth/register/",
+        {"username": "longname", "password": PASSWORD, "first_name": "A" * 151},
+    )
+
+    assert response.status_code == 400
+    assert set(response.json()["error"]["fields"]) == {"first_name"}
+    assert not User.objects.filter(username="longname").exists()

@@ -1420,3 +1420,64 @@ cd backend
 - Map tiles: a map is a grid of 256×256 images addressed by zoom/x/y. Leaflet only fetches the ones on screen.
 - Code splitting: `React.lazy(() => import(...))` makes Vite emit a separate file, downloaded on first use.
 - CSS specificity and order: when two rules are equally specific, the one loaded last wins.
+
+---
+
+## Week-1 Own-it tasks (days 1–6), done by Claude at the developer's request  ✅ Done
+**Date:** 2026-12-21
+The plan says Own-it tasks are the developer's to do by hand. On 2026-12-21 the developer asked Claude to do all the
+open ones. They are listed here so it's clear these weren't hand-written practice.
+
+- **Day 1: `Showtime.screen_name`** (migration `0003_showtime_screen_name`).
+  - A `CharField(max_length=50, blank=True)`, where blank means unknown.
+  - Shown in the admin list and searchable there.
+  - The seed fills it with "Screen 1"–"Screen 4", and the overlap test now groups by it instead of parsing
+    `external_id`.
+  - Not in the API yet: add it to `ShowtimeSerializer` when the UI needs it.
+- **Day 2: `?language=` on `/api/showtimes/`.**
+  - `CharFilter(lookup_expr="iexact")` on the *screening's* language, so `?language=tamil` includes Avengers
+    dubbed in Tamil.
+  - An unknown language returns an empty list, not a 400, because languages are free text (unlike `?format=`).
+- **Day 3: `first_name`.**
+  - Optional on register (the model's `blank=True` and `max_length=150` come through `ModelSerializer`), and
+    returned by `me`, login and register.
+  - UI: an optional "First name" field on the register form. The header and account page greet by first name,
+    falling back to the username.
+- **Day 4: request map.** See `docs/ui-requests.md`, captured by loading every page and reading the server log
+  (the same requests the DevTools Network tab shows). Findings:
+  - a 401 on `me` on every logged-out page load (expected);
+  - 5 sequential showtime pages on the movie and theatre pages;
+  - the whole city list fetched just to show one city's name.
+- **Day 5: sold-out shows per theatre for tomorrow.**
+  - `catalog.query_plans.sold_out_per_theatre_queryset(day=None)` filters with `.values(...).annotate(Count)`,
+    which means GROUP BY theatre.
+  - The day is a **range** on `start_time`, not `__date`: `__date` wraps the column in a function, so no
+    `start_time` index could be used.
+  - New `explain_query --sold-out [--date YYYY-MM-DD] [--compare]`.
+  - Plan on the dev database (2,633 shows): **Seq Scan** on showtime (103 pages, ~1 ms), identical with and
+    without the Day 1 indexes. Those indexes lead with `movie_id` or `theatre_id`, and this query filters by time
+    and status across all theatres.
+  - At this size a full scan is the right plan. With tens of thousands of shows, a `(start_time)` index or a
+    partial index `WHERE status = 'sold_out'` would start to pay off.
+  - The seed currently makes very few sold-out shows tomorrow: 1 (`seats_left == 0` is a 1-in-201 chance).
+- **Day 6: `core/permissions.py` `IsStaffOrReadOnly`.**
+  - GET, HEAD and OPTIONS are open to all; writes need `is_staff`.
+  - Its custom message comes out in our standard error format.
+  - Not used by any view yet (Day 18).
+
+**Verified**
+- 211 tests pass (+23), ruff is clean, the schema validates (`?language=` now appears in Swagger), there are no
+  missing migrations, and the UI builds.
+- Mutation check: letting any logged-in user write in `IsStaffOrReadOnly` makes 5 permission tests fail. Restored.
+
+**Files**
+- Backend:
+  - `catalog/models.py`, `catalog/migrations/0003_showtime_screen_name.py`, `catalog/admin.py`,
+    `catalog/filters.py`, `catalog/query_plans.py`, `catalog/management/commands/explain_query.py`,
+    `catalog/management/commands/seed_data.py`
+  - `accounts/serializers.py`, `core/permissions.py`
+  - tests: `catalog/tests/test_api.py`, `test_admin.py`, `test_seed_data.py`, `test_explain_query.py`,
+    `accounts/tests/test_auth_api.py`, new `core/tests/test_permissions.py`
+- Frontend: `pages/RegisterPage.jsx`, `pages/AccountPage.jsx`, `components/Layout.jsx`
+- Docs: new `docs/ui-requests.md`; `docs/daily/day-07.md` (Own-it table: marked done, and corrected `screen_name`
+  to belong on `Showtime`)
