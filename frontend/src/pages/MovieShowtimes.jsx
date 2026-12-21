@@ -44,9 +44,13 @@ export default function MovieShowtimes() {
 
       <section className="movie-hero" style={m ? posterVars(m.title) : undefined}>
         <div className="hero-backdrop" />
+        {/* A blurred, zoomed copy of the poster behind the hero, like streaming apps do. */}
+        {m?.poster_url && (
+          <div className="hero-backdrop-image" style={{ backgroundImage: `url("${m.poster_url}")` }} />
+        )}
         {m ? (
           <div className="movie-hero-content">
-            <Poster title={m.title} certificate={m.certificate} language={m.language} size="lg" />
+            <Poster title={m.title} certificate={m.certificate} language={m.language} src={m.poster_url} size="lg" />
             <div className="movie-hero-text">
               <h1>{m.title}</h1>
               <div className="pills">

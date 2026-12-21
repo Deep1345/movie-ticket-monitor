@@ -1,5 +1,9 @@
-// A generated "poster" for a movie. The API has no images, so each title gets its own
-// deterministic gradient artwork: the same title always produces the same poster.
+// A movie poster. If the movie has a poster image (`src`), that is shown. Underneath it there is
+// always a generated artwork: a gradient picked from the title, so the same title always gets the
+// same colours. The artwork shows while the image loads, and stays if there is no image or the
+// image fails to load (offline, link gone), so a card never looks broken.
+
+import { useState } from "react";
 
 function hashString(text) {
   let hash = 0;
@@ -16,13 +20,32 @@ export function posterVars(title) {
   return { "--poster-a": `${hueA}`, "--poster-b": `${hueB}`, "--poster-angle": `${angle}deg` };
 }
 
-export default function Poster({ title, certificate, language, size = "md" }) {
+export default function Poster({ title, certificate, language, src, size = "md" }) {
+  // "loaded" hides the generated title once the real image is on screen; "failed" removes the <img>.
+  const [state, setState] = useState("loading");
+  const showImage = src && state !== "failed";
+
   return (
-    <div className={`poster poster-${size}`} style={posterVars(title)} aria-hidden="true">
+    <div
+      className={`poster poster-${size}${showImage && state === "loaded" ? " poster-has-image" : ""}`}
+      style={posterVars(title)}
+      aria-hidden="true"
+    >
       <div className="poster-shine" />
-      {certificate && <span className="poster-cert">{certificate}</span>}
       <div className="poster-title">{title}</div>
       {language && size !== "sm" && <span className="poster-lang">{language}</span>}
+      {showImage && (
+        <img
+          className="poster-image"
+          src={src}
+          alt=""
+          loading="lazy" // only download posters that are (nearly) on screen
+          decoding="async"
+          onLoad={() => setState("loaded")}
+          onError={() => setState("failed")}
+        />
+      )}
+      {certificate && <span className="poster-cert">{certificate}</span>}
     </div>
   );
 }

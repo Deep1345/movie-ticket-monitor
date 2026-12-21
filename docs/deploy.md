@@ -53,7 +53,7 @@ takes priority over the `DB_*` values in `.env`:
 ```bash
 cd backend
 export DATABASE_URL='postgresql://...neon...?sslmode=require'   # paste yours
-../.venv/bin/python manage.py seed_data          # 5 cities, 12 movies, 30 theatres, 1,680 shows
+../.venv/bin/python manage.py seed_data          # 5 cities, 30 real cinemas, 11 films, ~2,600 shows
 ../.venv/bin/python manage.py createsuperuser    # for https://<service>.onrender.com/admin/
 unset DATABASE_URL                               # back to your local database
 ```

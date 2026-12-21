@@ -65,8 +65,8 @@ export default function Layout() {
               Ticket<strong>Monitor</strong>
             </span>
           </Link>
-          <span className="synthetic-label" title="All cinemas, movies and showtimes are generated test data">
-            Synthetic data
+          <span className="synthetic-label" title="Real cinemas and films; showtimes, prices and seats are simulated">
+            Simulated shows
           </span>
           <div className="header-spacer" />
           <ThemeToggle />
@@ -78,7 +78,7 @@ export default function Layout() {
         <Outlet />
       </main>
       <footer className="site-footer">
-        All movies, theatres and showtimes are synthetic test data · Built for learning Django, DRF & React
+        Real cinemas and films · Showtimes, prices and seats are simulated, not bookable · Built for learning Django, DRF & React
       </footer>
     </>
   );

@@ -49,13 +49,19 @@ class MovieAdmin(admin.ModelAdmin):
 class TheatreAdmin(admin.ModelAdmin):
     """Admin pages for theatres."""
 
-    list_display = ["name", "area", "city", "source", "updated_at"]
+    list_display = ["name", "area", "city", "has_location", "source", "updated_at"]
     # Filter by city in the sidebar.
     list_filter = ["city", "source"]
     search_fields = ["name", "area", "city__name"]
     # Each row shows its city. Without this, Django runs one extra query per row to fetch the city
     # (the "N+1 queries" problem). With it, the cities are fetched in the same query using a JOIN.
     list_select_related = ["city"]
+
+    # A ✓/✗ column: @admin.display(boolean=True) makes the admin show icons instead of True/False.
+    @admin.display(boolean=True, description="On map")
+    def has_location(self, theatre):
+        """True when the theatre has coordinates, so it appears on the map."""
+        return theatre.latitude is not None
 
 
 @admin.register(Showtime)

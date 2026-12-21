@@ -39,15 +39,30 @@ class CityWithCountsSerializer(CitySerializer):
 
 
 class MovieSerializer(serializers.ModelSerializer):
-    """A movie with its basic details. `certificate` is the short code, e.g. "UA"."""
+    """A movie with its basic details. `certificate` is the short code, e.g. "UA".
+
+    `poster_url` is a link to the poster image, or "" when there is no poster.
+    """
 
     class Meta:
         model = Movie
-        fields = ["id", "title", "language", "certificate", "runtime_minutes", "release_date"]
+        fields = [
+            "id",
+            "title",
+            "language",
+            "certificate",
+            "runtime_minutes",
+            "release_date",
+            "poster_url",
+        ]
 
 
 class TheatreSerializer(serializers.ModelSerializer):
-    """A theatre, with its city included (nested) so the client needs no second request."""
+    """A theatre, with its city included (nested) so the client needs no second request.
+
+    `latitude` and `longitude` are plain JSON numbers (e.g. 13.05634), or null when the theatre
+    has no known location. The UI uses them to put the theatre on a map.
+    """
 
     # Using another serializer as a field "nests" it: the response contains the whole city
     # object instead of just its id. The view must load cities with select_related("city"),
@@ -56,7 +71,7 @@ class TheatreSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Theatre
-        fields = ["id", "name", "area", "city"]
+        fields = ["id", "name", "area", "city", "latitude", "longitude"]
 
 
 class MovieSummarySerializer(serializers.ModelSerializer):
@@ -64,7 +79,7 @@ class MovieSummarySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Movie
-        fields = ["id", "title", "certificate", "runtime_minutes"]
+        fields = ["id", "title", "certificate", "runtime_minutes", "poster_url"]
 
 
 class TheatreSummarySerializer(serializers.ModelSerializer):

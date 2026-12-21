@@ -108,7 +108,18 @@ def test_movies_list_fields(api_client):
         "certificate",
         "runtime_minutes",
         "release_date",
+        "poster_url",
     }
+
+
+def test_movie_poster_url_is_blank_when_there_is_no_poster(api_client):
+    MovieFactory(poster_url="")
+    MovieFactory(title="Has Poster", poster_url="https://image.tmdb.org/t/p/w342/abc.jpg")
+
+    rows = {m["title"]: m for m in api_client.get("/api/movies/").json()["results"]}
+
+    assert rows["Has Poster"]["poster_url"] == "https://image.tmdb.org/t/p/w342/abc.jpg"
+    assert [m["poster_url"] for t, m in rows.items() if t != "Has Poster"] == [""]
 
 
 def test_movies_list_query_count(api_client, django_assert_num_queries):
@@ -253,6 +264,17 @@ def test_theatres_list_nests_the_city(api_client):
     assert theatre["city"] == {"id": theatre["city"]["id"], "name": "Chennai", "slug": "chennai"}
 
 
+def test_theatre_location_is_numbers_or_null(api_client):
+    """Coordinates are JSON numbers (not strings like prices), and null when unknown."""
+    TheatreFactory(name="Mapped", latitude=13.05634, longitude=80.25869)
+    TheatreFactory(name="Unmapped")
+
+    rows = {t["name"]: t for t in api_client.get("/api/theatres/").json()["results"]}
+
+    assert (rows["Mapped"]["latitude"], rows["Mapped"]["longitude"]) == (13.05634, 80.25869)
+    assert (rows["Unmapped"]["latitude"], rows["Unmapped"]["longitude"]) == (None, None)
+
+
 def test_theatres_list_query_count(api_client, django_assert_num_queries):
     """Theatres from several cities: the nested city must not add a query per row."""
     for city_name in ("Pune", "Mumbai", "Delhi"):
@@ -307,6 +329,7 @@ def test_showtime_response_shape(api_client, pune_theatre):
         "title": "Kaveri Nights",
         "certificate": "UA",
         "runtime_minutes": 150,
+        "poster_url": "",
     }
     assert row["theatre"] == {
         "id": pune_theatre.id,

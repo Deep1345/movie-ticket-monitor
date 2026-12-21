@@ -286,7 +286,7 @@ SPECTACULAR_SETTINGS = {
     "TITLE": "Movie Ticket Monitoring API",
     "DESCRIPTION": (
         "Cities, movies, theatres and showtimes for Indian cinemas, plus watchlists and alerts. "
-        "All data is synthetic."
+        "Real cinema and film names; showtimes, prices and seats are simulated."
     ),
     "VERSION": "0.1.0",
     # Don't list the schema endpoint itself inside the schema.

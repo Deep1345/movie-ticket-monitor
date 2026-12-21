@@ -4,6 +4,8 @@ import { apiGet, apiGetAll, query } from "../api.js";
 import { DateChips, useParamSetter } from "../components/Filters.jsx";
 import { BuildingIcon, PinIcon } from "../components/Icons.jsx";
 import Poster from "../components/Poster.jsx";
+import TheatreMap from "../components/LazyTheatreMap.jsx";
+import { directionsUrl, hasLocation } from "../location.js";
 import ShowtimeChip from "../components/ShowtimeChip.jsx";
 import { Empty, ErrorMessage, RowsSkeleton, StatusLegend } from "../components/Status.jsx";
 import { dayKey, formatDay, formatRuntime, groupBy } from "../format.js";
@@ -36,18 +38,26 @@ export default function TheatrePage() {
         <span>{t?.name ?? "…"}</span>
       </nav>
 
-      <section className="theatre-hero">
-        <span className="theatre-hero-icon">
-          <BuildingIcon size={28} />
-        </span>
-        <div>
-          <h1>{t?.name ?? "…"}</h1>
-          {t && (
-            <p className="muted">
-              <PinIcon size={14} /> {t.area}, {city.name}
-            </p>
-          )}
+      <section className={`theatre-hero${t && hasLocation(t) ? " theatre-hero-with-map" : ""}`}>
+        <div className="theatre-hero-info">
+          <span className="theatre-hero-icon">
+            <BuildingIcon size={28} />
+          </span>
+          <div>
+            <h1>{t?.name ?? "…"}</h1>
+            {t && (
+              <p className="muted">
+                <PinIcon size={14} /> {t.area}, {city.name}
+              </p>
+            )}
+            {t && hasLocation(t) && (
+              <a className="button button-small" href={directionsUrl(t)} target="_blank" rel="noreferrer">
+                Get directions ↗
+              </a>
+            )}
+          </div>
         </div>
+        {t && <TheatreMap theatres={[t]} activeId={t.id} showLinks={false} className="theatre-map-small" />}
       </section>
 
       <div className="toolbar">
@@ -71,7 +81,7 @@ export default function TheatrePage() {
               return (
                 <div key={movieId} className="venue-card">
                   <Link to={`/movies/${movieId}${query({ city: city?.slug })}`} className="venue-movie">
-                    <Poster title={movie.title} certificate={movie.certificate} size="sm" />
+                    <Poster title={movie.title} certificate={movie.certificate} src={movie.poster_url} size="sm" />
                     <span>
                       <span className="venue-name">{movie.title}</span>
                       <span className="venue-area">

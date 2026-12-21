@@ -5,6 +5,7 @@ from decimal import Decimal
 from zoneinfo import ZoneInfo
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.db.models import ProtectedError
 
@@ -115,6 +116,21 @@ def test_updated_at_changes_on_save(movie):
     movie.title = "Kaveri Nights (Director's Cut)"
     movie.save()
     assert movie.updated_at > first
+
+
+def test_theatre_needs_both_coordinates_or_neither(theatre):
+    """The check constraint refuses half a location."""
+    theatre.latitude = 12.97
+    with pytest.raises(IntegrityError), transaction.atomic():
+        theatre.save()
+
+
+def test_theatre_coordinates_out_of_range_fail_validation(theatre):
+    """Validators run in forms and the admin (full_clean), not on a plain save()."""
+    theatre.latitude, theatre.longitude = 120, 77.6
+    with pytest.raises(ValidationError) as error:
+        theatre.full_clean()
+    assert set(error.value.message_dict) == {"latitude"}
 
 
 # --- __str__ -------------------------------------------------------------------------------------

@@ -33,7 +33,7 @@ work without any CORS configuration.
 
 | Part | Where | Job |
 | --- | --- | --- |
-| React UI | `frontend/src/` | Pages, routing (`react-router`), API calls (`api.js`), theme. It holds no data of its own. |
+| React UI | `frontend/src/` | Pages, routing (`react-router`), API calls (`api.js`), theme, maps (`TheatreMap.jsx`, Leaflet, loaded only on pages with a map). It holds no data of its own. Posters and map tiles load straight from TMDB and OpenStreetMap, not through our server. |
 | Django project | `backend/config/` | Settings (all from environment variables), root URLs, error handlers. |
 | `catalog` app | `backend/catalog/` | Cities, movies, theatres, showtimes: models, admin, filters, serializers, read-only API, `seed_data` and `explain_query` commands. |
 | `accounts` app | `backend/accounts/` | Custom `User`, session auth returning 401, CSRF-checked register/login/logout/me. |

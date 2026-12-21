@@ -1,10 +1,16 @@
 """Tests for the `seed_data` management command."""
 
+from collections import defaultdict
+from datetime import timedelta
 from io import StringIO
+from itertools import pairwise
 
 import pytest
 from django.core.management import CommandError, call_command
+from django.db.models import Count, F
+from django.db.models.functions import TruncDate
 
+from catalog.management.commands.seed_data import FILMS
 from catalog.models import City, Movie, Showtime, Theatre
 from catalog.tests.factories import CityFactory
 
@@ -58,12 +64,98 @@ def test_seed_creates_the_expected_amount_of_data():
     output = run_seed("--seed", "42")
 
     assert City.objects.count() == 5
-    assert Movie.objects.count() == 12
+    assert Movie.objects.count() == len(FILMS)
     assert Theatre.objects.count() == 30
-    # 30 theatres x 4 movies x 7 days x 2 shows per day
-    assert Showtime.objects.count() == 1680
+    # 30 theatres x 7 days x 10-15 shows a day
+    assert 30 * 7 * 10 <= Showtime.objects.count() <= 30 * 7 * 15
     assert not Showtime.objects.exclude(source="seed").exists()
     assert "Seeded 5 cities" in output
+
+
+def test_real_cinemas_and_films():
+    run_seed()
+
+    assert Theatre.objects.filter(name="PVR Sathyam", area="Royapettah").exists()
+    assert Theatre.objects.filter(name="INOX GVK One", city__slug="hyderabad").exists()
+    assert Movie.objects.filter(title="Dune: Part Three", language="English").exists()
+
+
+def test_every_theatre_is_on_the_map_in_its_own_city():
+    """Each cinema has coordinates, and they are within ~35 km of its city's other cinemas.
+
+    This catches a wrong lookup, e.g. a "Fun Republic Mall" pin in Coimbatore instead of Mumbai.
+    """
+    run_seed()
+
+    for city in City.objects.all():
+        points = list(city.theatres.values_list("name", "latitude", "longitude"))
+        middle_lat = sum(p[1] for p in points) / len(points)
+        middle_lng = sum(p[2] for p in points) / len(points)
+        for name, lat, lng in points:
+            # 1 degree is about 111 km; 0.32 degrees is about 35 km.
+            assert abs(lat - middle_lat) < 0.32 and abs(lng - middle_lng) < 0.32, name
+
+
+def test_films_have_posters_except_king_100():
+    run_seed()
+
+    without_poster = Movie.objects.filter(poster_url="").values_list("title", flat=True)
+
+    assert list(without_poster) == ["King 100"]  # no 2026 poster published yet
+    assert (
+        Movie.objects.exclude(poster_url="")
+        .filter(poster_url__startswith="https://image.tmdb.org/")
+        .count()
+        == len(FILMS) - 1
+    )
+
+
+def test_every_theatre_runs_10_to_15_shows_a_day():
+    run_seed()
+
+    per_theatre_day = (
+        Showtime.objects.annotate(day=TruncDate("start_time"))
+        .values("theatre", "day")
+        .annotate(shows=Count("id"))
+    )
+
+    assert len(per_theatre_day) == 30 * 7
+    assert all(10 <= row["shows"] <= 15 for row in per_theatre_day)
+
+
+def test_no_show_before_a_film_is_released():
+    run_seed()
+
+    early = Showtime.objects.filter(start_time__date__lt=F("movie__release_date"))
+
+    assert not early.exists()
+
+
+def test_shows_on_one_screen_never_overlap():
+    """Each show must end (plus turnaround) before the next one on the same screen starts."""
+    run_seed()
+
+    by_screen = defaultdict(list)
+    for show in Showtime.objects.select_related("movie"):
+        # external_id = show-<theatre>-s<screen>-<YYYYmmddHHMM>
+        screen = show.external_id.rsplit("-", 2)[1]
+        by_screen[(show.theatre_id, screen)].append(show)
+
+    for shows in by_screen.values():
+        shows.sort(key=lambda show: show.start_time)
+        for before, after in pairwise(shows):  # (1st, 2nd), (2nd, 3rd), ...
+            ends = before.start_time + timedelta(minutes=before.movie.runtime_minutes)
+            assert ends <= after.start_time
+
+
+def test_premium_formats_only_for_big_films():
+    run_seed()
+
+    big_titles = {film.title for film in FILMS if film.big}
+    premium = Showtime.objects.exclude(format=Showtime.Format.TWO_D)
+
+    assert premium.exists()
+    assert set(premium.values_list("movie__title", flat=True)) <= big_titles
 
 
 def test_same_seed_gives_the_same_data():

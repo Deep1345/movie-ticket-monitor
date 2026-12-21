@@ -8,6 +8,7 @@ Every model inherits from ProviderRecord, which records *where a row came from* 
 and again without creating duplicates.
 """
 
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.utils import timezone
 
@@ -74,6 +75,9 @@ class Movie(ProviderRecord):
     # Length of the film in minutes. "Positive" adds a database check that it is never negative.
     runtime_minutes = models.PositiveSmallIntegerField()
     release_date = models.DateField()
+    # A link to the poster image (we don't store the image ourselves). Blank = no poster yet;
+    # the UI then draws its own generated artwork instead.
+    poster_url = models.URLField(max_length=500, blank=True)
 
     class Meta(ProviderRecord.Meta):
         ordering = ["title"]
@@ -92,9 +96,27 @@ class Theatre(ProviderRecord):
     name = models.CharField(max_length=200)
     # The neighbourhood, for example "Koramangala".
     area = models.CharField(max_length=100)
+    # Where the cinema is, for the map. Optional: a theatre without coordinates is simply left
+    # off the map. FloatField (not Decimal like prices) because nobody adds up coordinates, and
+    # 5 decimal places of a float is already about 1 metre.
+    latitude = models.FloatField(
+        null=True, blank=True, validators=[MinValueValidator(-90), MaxValueValidator(90)]
+    )
+    longitude = models.FloatField(
+        null=True, blank=True, validators=[MinValueValidator(-180), MaxValueValidator(180)]
+    )
 
     class Meta(ProviderRecord.Meta):
         ordering = ["name"]
+        constraints = [
+            *ProviderRecord.Meta.constraints,
+            # Half a location is useless: the database requires both coordinates or neither.
+            models.CheckConstraint(
+                condition=models.Q(latitude__isnull=True, longitude__isnull=True)
+                | models.Q(latitude__isnull=False, longitude__isnull=False),
+                name="theatre_lat_lng_both_or_neither",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.name}, {self.city}"

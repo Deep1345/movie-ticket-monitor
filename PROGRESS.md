@@ -1324,3 +1324,99 @@ cd backend
   - the week's common mistakes, and a **10-question week-1 quiz with answers**;
   - the open Own-it tasks for days 1–6, and a pending decision (the redundant FK indexes);
   - suggested commits plus the `week-1` tag commands.
+
+---
+
+## Real cinemas and films, 10–15 shows per theatre (extra, not a plan step)  ✅ Done
+**Date:** 2026-12-20
+- `seed_data` now uses **real data where possible**:
+  - 30 real cinemas, 6 per city, with their real areas, from District listings. Examples: PVR Sathyam (Royapettah),
+    PVR Select City Walk (Saket), INOX GVK One (Banjara Hills), PVR ICON Phoenix Palladium (Lower Parel).
+  - 11 real films running in Dec 2026, with real languages and release dates. Examples: Avengers: Doomsday, Dune: Part
+    Three, King, Ramayana: Part 1, Jailer 2, Vrushakarma, King 100, Athimanoharam.
+- **Still made up:** showtimes, prices, formats and seats. The UI label now reads "Simulated shows".
+- **Runtime and certificate:** confirmed from news reports for 3 films (Doomsday, Dune 3, King). For the others they
+  are estimates, marked `confirmed=False` in `FILMS`.
+- **Timetables:**
+  - Each theatre runs **10–15 shows a day** on 3–4 screens, about 2,630 shows in total.
+  - Each screen plays films back to back (runtime + 25 min turnaround, rounded to 5 min), so shows on a screen never
+    overlap.
+  - Shows run from 9:00, with the last start by 23:00.
+  - Films get shows only from their release date (King, King 100 and Athimanoharam start on 24 Dec).
+- **City taste:** the local language and big films get more shows. Only big films get 3D, IMAX or 4DX. Evening shows
+  cost ₹40 more, and the metros have a city premium. English films are sometimes dubbed into the local language.
+- **No Kannada film:** no December 2026 Kannada release was found, so none was invented.
+
+**Verified**
+- 181 tests pass (5 new seed tests), ruff is clean, the schema validates, and the UI builds.
+- New tests check that:
+  - every theatre-day has 10–15 shows;
+  - no show starts before the film's release;
+  - shows on one screen never overlap;
+  - premium formats are used only for big films;
+  - the real names are present.
+- The dev database was reseeded: 2,632 shows, per theatre-day min 10 and max 15.
+
+**Files**
+- `backend/catalog/management/commands/seed_data.py` (rewritten), `backend/catalog/tests/test_seed_data.py`
+- `frontend/src/components/Layout.jsx`, `frontend/src/components/AuthShell.jsx`, `backend/config/settings.py`
+  (API description), `README.md`, `docs/deploy.md`
+
+---
+
+## Movie posters and theatre maps (extra, not a plan step)  ✅ Done
+**Date:** 2026-12-20
+- **Backend** (migration `0002_movie_poster_theatre_location`):
+  - `Movie.poster_url` (blank means no poster).
+  - `Theatre.latitude`/`longitude`: `FloatField`s with range validators.
+  - A `CheckConstraint` requires both coordinates or neither.
+  - Exposed in the movie/theatre serializers (coordinates are JSON numbers) and in the movie summary nested in
+    showtimes. The theatre admin has an "On map" ✓/✗ column.
+- **Posters:**
+  - 10 of 11 films have real posters, linked from TMDB (`w342`). Every link was checked to return an image.
+  - King 100 only has a 2027 "in production" TMDB entry, so it keeps the generated artwork.
+  - `Poster.jsx` draws the generated artwork underneath, so a missing or broken image never looks broken.
+  - The movie page has a blurred-poster backdrop.
+- **Data fix:** TMDB lists Mr. Bhaarath as Tamil (original title in Tamil script), so it is now Tamil, not Malayalam.
+- **Coordinates:**
+  - All 30 cinemas were geocoded once with OpenStreetMap Nominatim (rate-limited) and stored in `seed_data.py`, so
+    seeding never calls the internet.
+  - The bad matches were caught and fixed: Fun Republic matched Coimbatore, Dynamix matched Dahisar, and INOX
+    National matched a bank.
+  - INOX Prism Mall is street-level only ("Prism road").
+- **Maps:** Leaflet and react-leaflet, with OpenStreetMap tiles.
+  - CARTO was tried first, but it now needs an API key.
+  - Dark theme = a CSS `invert + hue-rotate` filter on the tiles only.
+  - City page: an Airbnb-style list and map side by side, stacked on phones. Pill pins, hover synced both ways, and
+    popups with "Showtimes" and "Directions".
+  - Theatre page: a small map plus a Google Maps "Get directions" button (no API key needed).
+  - The map is lazy-loaded into its own chunk (45 kB gzipped), so pages without a map don't download Leaflet.
+
+**Verified**
+- 188 tests pass, ruff is clean, the schema validates, there are no missing migrations, and the UI builds.
+- New tests cover:
+  - the API fields, and that coordinates are numbers or null;
+  - the both-or-neither constraint and the range validation;
+  - every seeded cinema is within ~35 km of its city's other cinemas (this catches a Coimbatore-type mismatch);
+  - posters are present except King 100;
+  - the admin "On map" column.
+- Screenshots were checked:
+  - the Chennai, Delhi and Mumbai maps (light theme);
+  - the theatre page map (dark theme);
+  - the movie hero;
+  - the phone layout.
+- Leaflet's CSS loads after ours, so our overrides use two-class selectors (`.theatre-map.leaflet-container`).
+
+**Files**
+- Backend: `catalog/models.py`, `catalog/migrations/0002_*.py`, `catalog/serializers.py`, `catalog/admin.py`,
+  `catalog/management/commands/seed_data.py`, and tests (`test_api.py`, `test_models.py`, `test_seed_data.py`, new
+  `test_admin.py`).
+- Frontend: `components/Poster.jsx`, new `components/TheatreMap.jsx`, new `components/LazyTheatreMap.jsx`, new
+  `location.js`, `pages/CityMovies.jsx`, `pages/TheatrePage.jsx`, `pages/MovieShowtimes.jsx`, `styles.css`,
+  `package.json` (leaflet, react-leaflet).
+- Docs: `README.md` (credits), `docs/architecture.md`.
+
+**Concepts to study**
+- Map tiles: a map is a grid of 256×256 images addressed by zoom/x/y. Leaflet only fetches the ones on screen.
+- Code splitting: `React.lazy(() => import(...))` makes Vite emit a separate file, downloaded on first use.
+- CSS specificity and order: when two rules are equally specific, the one loaded last wins.

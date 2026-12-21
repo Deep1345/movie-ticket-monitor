@@ -1,16 +1,25 @@
-"""Fill the catalogue with fake but realistic data for development.
+"""Fill the catalogue with realistic data for development.
 
 Usage:
     python manage.py seed_data                  # first time
     python manage.py seed_data --reset          # delete old seed data and create it again
     python manage.py seed_data --reset --seed 7 # a different, but still repeatable, data set
 
+What is real and what is made up:
+- REAL: the cities, the cinema names and their areas (from District/Paytm listings, Dec 2026),
+  the cinemas' map coordinates (looked up once on OpenStreetMap), the films with their languages
+  and release dates (Indian releases running in Dec 2026), and their posters (links to TMDB).
+- MADE UP: every showtime, price, format and seat count. The site says "Synthetic data".
+- Runtime and certificate are confirmed for some films only; the rest are estimates, marked below.
+
 Same seed + same day = exactly the same data. Every row gets source="seed", so --reset only deletes
 rows this command created and never touches data from the admin or a real provider.
 """
 
+import math
 import random
-from datetime import datetime, time, timedelta
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
@@ -22,63 +31,247 @@ from catalog.models import City, Movie, Showtime, Theatre
 SOURCE = "seed"
 DAYS_AHEAD = 7
 
-# (name, slug, areas). The areas are real neighbourhoods; the theatre names below are made up.
+
+# --- Real data -----------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Film:
+    """A real film. `popularity` (1-5) decides how many shows it gets; `big` films also get
+    premium formats (3D, IMAX, 4DX). `confirmed` = runtime and certificate checked in the news;
+    False means those two are estimates (title, language and release date are always real)."""
+
+    title: str
+    language: str
+    certificate: str
+    runtime_minutes: int
+    release_date: date
+    popularity: int
+    big: bool = False
+    confirmed: bool = False
+    poster: str = ""  # the TMDB image file name; "" = no poster found (the UI draws its own)
+
+
+# Posters are TMDB (themoviedb.org) images, linked rather than copied into this project.
+# w342 = 342 pixels wide: sharp enough for our cards, small enough to load quickly.
+POSTER_BASE_URL = "https://image.tmdb.org/t/p/w342/"
+
+FILMS = [
+    # Confirmed runtime and certificate (CBFC reports, Dec 2026). U/A 13+ and 16+ are stored as UA.
+    Film(
+        "Avengers: Doomsday",
+        "English",
+        "UA",
+        149,
+        date(2026, 12, 17),
+        5,
+        big=True,
+        confirmed=True,
+        poster="jzPwsojjFStf5lR5Nm07w2hH56G",
+    ),
+    Film(
+        "Dune: Part Three",
+        "English",
+        "UA",
+        150,
+        date(2026, 12, 18),
+        4,
+        big=True,
+        confirmed=True,
+        poster="q2oFnkbhYsDKsYMMl8PyGOAPfjY",
+    ),
+    Film(
+        "King",
+        "Hindi",
+        "UA",
+        198,
+        date(2026, 12, 24),
+        5,
+        big=True,
+        confirmed=True,
+        poster="mCeqj456ZX9ylpdgOfUAdffF8xM",
+    ),
+    # Runtime and certificate are ESTIMATES for these.
+    Film(
+        "Ramayana: Part 1",
+        "Hindi",
+        "UA",
+        165,
+        date(2026, 11, 5),
+        3,
+        big=True,
+        poster="6Ly3oq7xwK1jeh13YMWbhkv9UCm",
+    ),
+    Film(
+        "Jailer 2", "Tamil", "UA", 165, date(2026, 10, 15), 2, poster="nRNs54NHgAaJgW5YmCTt6frTFOe"
+    ),
+    Film("Train", "Tamil", "UA", 140, date(2026, 12, 4), 2, poster="kdR0jx7i8AmRn3UijWLb9j7osi2"),
+    Film(
+        "Vrushakarma",
+        "Telugu",
+        "UA",
+        150,
+        date(2026, 12, 4),
+        3,
+        poster="amNYQ0qy5NNn29ZRXdy9RdwIp1G",
+    ),
+    Film("King 100", "Telugu", "UA", 155, date(2026, 12, 24), 4),
+    Film(
+        "Athimanoharam",
+        "Malayalam",
+        "UA",
+        145,
+        date(2026, 12, 24),
+        3,
+        poster="7pu7DK7X1RxwimDee5dNPB2TMrV",
+    ),
+    Film(
+        "Mr. Bhaarath",
+        "Tamil",
+        "UA",
+        140,
+        date(2026, 12, 11),
+        2,
+        poster="dtCv7ukIeiein6GKpIVjSzn6qA5",
+    ),
+    Film(
+        "Mayan: Chapter-1",
+        "Malayalam",
+        "UA",
+        150,
+        date(2026, 12, 3),
+        1,
+        poster="fuJCtKp5eoNNJR00mzrxKXVAOFZ",
+    ),
+]
+
+
+@dataclass(frozen=True)
+class CityInfo:
+    """A city, its main local language, how much each language is watched there (weights),
+    a price premium in rupees, and six real cinemas as (name, area, latitude, longitude).
+
+    The coordinates were looked up once on OpenStreetMap (Nominatim) and copied here, so seeding
+    never calls the internet. They point at the mall or cinema building, except INOX Prism Mall,
+    which OpenStreetMap only knows as "Prism road" (so that pin is a street away at most)."""
+
+    name: str
+    slug: str
+    main_language: str
+    language_weights: dict
+    price_premium: int
+    cinemas: list
+
+
 CITIES = [
-    ("Bengaluru", "bengaluru", ["Koramangala", "Indiranagar", "Whitefield", "Jayanagar"]),
-    ("Mumbai", "mumbai", ["Andheri", "Bandra", "Powai", "Lower Parel"]),
-    ("Delhi", "delhi", ["Saket", "Connaught Place", "Dwarka", "Rajouri Garden"]),
-    ("Chennai", "chennai", ["T. Nagar", "Velachery", "Anna Nagar", "Adyar"]),
-    ("Hyderabad", "hyderabad", ["Banjara Hills", "Gachibowli", "Kukatpally", "Ameerpet"]),
+    CityInfo(
+        "Bengaluru",
+        "bengaluru",
+        "Kannada",
+        {"English": 3, "Hindi": 3, "Telugu": 2, "Tamil": 2, "Malayalam": 1.5},
+        20,
+        [
+            ("INOX Garuda Mall", "Magrath Road", 12.97003, 77.60967),
+            ("INOX Mantri Square", "Malleshwaram", 13.00764, 77.56402),
+            ("PVR Superplex Forum Mall", "Kanakapura Road", 12.88797, 77.56289),
+            ("Cinepolis Royal Meenakshi Mall", "Bannerghatta Road", 12.87568, 77.59558),
+            ("PVR Orion Uptown", "Old Madras Road", 13.05552, 77.76371),
+            ("INOX Central Mantri Junction", "JP Nagar", 12.91635, 77.59235),
+        ],
+    ),
+    CityInfo(
+        "Mumbai",
+        "mumbai",
+        "Hindi",
+        {"Hindi": 5, "English": 3, "Telugu": 0.5, "Tamil": 0.5, "Malayalam": 0.5},
+        40,
+        [
+            ("PVR ICON Phoenix Palladium", "Lower Parel", 18.99467, 72.82431),
+            ("Cinepolis Fun Republic Mall", "Andheri West", 19.13483, 72.83288),
+            ("INOX R City", "Ghatkopar West", 19.09974, 72.91566),
+            ("PVR Dynamix", "Juhu", 19.11474, 72.82750),
+            ("PVR Market City", "Kurla West", 19.08628, 72.88922),
+            ("INOX Raghuleela Mega Mall", "Kandivali West", 19.21332, 72.84914),
+        ],
+    ),
+    CityInfo(
+        "Delhi",
+        "delhi",
+        "Hindi",
+        {"Hindi": 5, "English": 3, "Telugu": 0.5, "Tamil": 0.5, "Malayalam": 0.5},
+        40,
+        [
+            ("PVR Select City Walk", "Saket", 28.52796, 77.21949),
+            ("PVR Anupam", "Saket", 28.52330, 77.20756),
+            ("PVR Promenade", "Vasant Kunj", 28.54279, 77.15573),
+            ("INOX Paras", "Nehru Place", 28.54711, 77.25170),
+            ("INOX Insignia Epicuria", "Nehru Place", 28.55131, 77.25156),
+            ("INOX Vishal Mall", "Rajouri Garden", 28.65098, 77.12061),
+        ],
+    ),
+    CityInfo(
+        "Chennai",
+        "chennai",
+        "Tamil",
+        {"Tamil": 5, "English": 3, "Telugu": 1, "Hindi": 1, "Malayalam": 1},
+        10,
+        [
+            ("PVR Sathyam", "Royapettah", 13.05634, 80.25869),
+            ("PVR Palazzo, The Nexus Vijaya Mall", "Vadapalani", 13.05072, 80.20959),
+            ("PVR Grand Galada Mall", "Pallavaram", 12.97856, 80.16167),
+            ("INOX Phoenix Market City", "Velachery", 12.99113, 80.21596),
+            ("INOX National", "Virugambakkam", 13.04702, 80.19038),
+            ("AGS Cinemas", "T. Nagar", 13.04748, 80.24505),
+        ],
+    ),
+    CityInfo(
+        "Hyderabad",
+        "hyderabad",
+        "Telugu",
+        {"Telugu": 5, "English": 3, "Hindi": 2, "Tamil": 1, "Malayalam": 0.5},
+        20,
+        [
+            ("PVR Superplex Inorbit", "Cyberabad", 17.43455, 78.38670),
+            ("PVR Atrium Mall", "Gachibowli", 17.44621, 78.36387),
+            ("PVR Panjagutta Central Mall", "Panjagutta", 17.42651, 78.45311),
+            ("INOX GVK One", "Banjara Hills", 17.41921, 78.44851),
+            ("INOX Prism Mall", "Gachibowli", 17.42105, 78.32958),
+            ("Cinepolis Lulu Mall", "Kukatpally", 17.49010, 78.39286),
+        ],
+    ),
 ]
 
-# Fictional movies, so the data never pretends to be real: (title, language, certificate, minutes).
-MOVIES = [
-    ("The Monsoon Letter", "Hindi", "UA", 142),
-    ("Kaveri Nights", "Kannada", "UA", 151),
-    ("Chennai Express Lane", "Tamil", "U", 128),
-    ("Deccan Thunder", "Telugu", "A", 165),
-    ("Marine Drive Diaries", "Hindi", "U", 119),
-    ("The Last Ferry", "Malayalam", "UA", 137),
-    ("Silk Route Heist", "Hindi", "UA", 148),
-    ("Coromandel Coast", "Tamil", "UA", 156),
-    ("Pixel Warriors", "English", "U", 104),
-    ("Red Earth", "Telugu", "A", 171),
-    ("Garden City Blues", "Kannada", "U", 112),
-    ("Midnight in Old Delhi", "Hindi", "A", 133),
-]
 
-THEATRE_BRANDS = [
-    "Galaxy Cinemas",
-    "StarView",
-    "Cineplex One",
-    "Moonlight",
-    "Royal Talkies",
-    "Aurora",
-]
+# --- Scheduling rules (all made up, but shaped like a real multiplex) ----------------------------
 
-# Fixed show start times (Indian local time).
-SHOW_SLOTS = [time(10, 0), time(13, 15), time(16, 30), time(19, 45), time(22, 30)]
+FILMS_PER_THEATRE = 6  # each theatre plays 6 of the films this week
+SHOWS_PER_DAY = (10, 15)  # each theatre runs between 10 and 15 shows a day
+SCREENS = (3, 4)  # start with 3 screens, open a 4th if 3 can't reach the day's target
+FIRST_SHOW = time(9, 0)
+LAST_SHOW_STARTS_BY = time(23, 0)
+TURNAROUND_MINUTES = 25  # ads, trailers and cleaning between two shows on one screen
+DUB_CHANCE = 0.25  # a film not in the city's main language is sometimes shown dubbed into it
 
-# How often each format appears, and its base ticket price in rupees.
-FORMATS = [
+# 2D, 3D, IMAX and 4DX for big releases; everything else is 2D only.
+BIG_FILM_FORMATS = [
     Showtime.Format.TWO_D,
     Showtime.Format.THREE_D,
     Showtime.Format.IMAX_2D,
     Showtime.Format.FOUR_DX,
 ]
-FORMAT_WEIGHTS = [70, 15, 10, 5]
+BIG_FILM_FORMAT_WEIGHTS = [55, 20, 15, 10]
 BASE_PRICE = {
     Showtime.Format.TWO_D: 180,
     Showtime.Format.THREE_D: 250,
     Showtime.Format.IMAX_2D: 400,
     Showtime.Format.FOUR_DX: 550,
 }
-
-MOVIES_PER_THEATRE = 4
+EVENING_FROM = time(18, 0)
+EVENING_PREMIUM = 40
 
 
 class Command(BaseCommand):
-    help = "Create deterministic synthetic catalogue data (cities, movies, theatres, showtimes)."
+    help = "Create repeatable catalogue data: real cities, cinemas and films; made-up showtimes."
 
     def add_arguments(self, parser):
         """Declare the command-line options. Django uses argparse under the hood."""
@@ -110,7 +303,7 @@ class Command(BaseCommand):
                 )
 
             cities = self.create_cities()
-            movies = self.create_movies(rng)
+            movies = self.create_movies()
             theatres = self.create_theatres(cities)
             showtimes = self.create_showtimes(rng, theatres, movies)
 
@@ -128,82 +321,151 @@ class Command(BaseCommand):
         Movie.objects.filter(source=SOURCE).delete()
         City.objects.filter(source=SOURCE).delete()
 
+    # --- Catalogue -------------------------------------------------------------------------------
+
     def create_cities(self):
         """Create the five cities. bulk_create inserts them all in one query."""
         cities = [
-            City(source=SOURCE, external_id=f"city-{slug}", name=name, slug=slug)
-            for name, slug, _areas in CITIES
+            City(source=SOURCE, external_id=f"city-{info.slug}", name=info.name, slug=info.slug)
+            for info in CITIES
         ]
         return City.objects.bulk_create(cities)
 
-    def create_movies(self, rng):
-        """Create the twelve movies, each released some time in the last two months."""
-        today = timezone.localdate()
+    def create_movies(self):
+        """Create the films from FILMS, with their real release dates."""
         movies = [
             Movie(
                 source=SOURCE,
                 external_id=f"movie-{index:02d}",
-                title=title,
-                language=language,
-                certificate=certificate,
-                runtime_minutes=minutes,
-                release_date=today - timedelta(days=rng.randint(0, 60)),
+                title=film.title,
+                language=film.language,
+                certificate=film.certificate,
+                runtime_minutes=film.runtime_minutes,
+                release_date=film.release_date,
+                poster_url=f"{POSTER_BASE_URL}{film.poster}.jpg" if film.poster else "",
             )
-            for index, (title, language, certificate, minutes) in enumerate(MOVIES, start=1)
+            for index, film in enumerate(FILMS, start=1)
         ]
         return Movie.objects.bulk_create(movies)
 
     def create_theatres(self, cities):
-        """Create six theatres per city (30 in total), spread across the city's areas."""
-        areas_by_slug = {slug: areas for _name, slug, areas in CITIES}
-        theatres = []
-        for city in cities:
-            areas = areas_by_slug[city.slug]
-            for index, brand in enumerate(THEATRE_BRANDS):
-                # Cycle through the areas: theatre 0 -> area 0, ..., theatre 4 -> area 0 again.
-                area = areas[index % len(areas)]
-                theatres.append(
-                    Theatre(
-                        source=SOURCE,
-                        external_id=f"theatre-{city.slug}-{index + 1}",
-                        city=city,
-                        name=f"{brand} {area}",
-                        area=area,
-                    )
-                )
+        """Create each city's six real cinemas (30 in total), with their map coordinates."""
+        info_by_slug = {info.slug: info for info in CITIES}
+        theatres = [
+            Theatre(
+                source=SOURCE,
+                external_id=f"theatre-{city.slug}-{number}",
+                city=city,
+                name=name,
+                area=area,
+                latitude=latitude,
+                longitude=longitude,
+            )
+            for city in cities
+            for number, (name, area, latitude, longitude) in enumerate(
+                info_by_slug[city.slug].cinemas, start=1
+            )
+        ]
         return Theatre.objects.bulk_create(theatres)
 
-    def create_showtimes(self, rng, theatres, movies):
-        """Create showtimes for the next DAYS_AHEAD days.
+    # --- Showtimes -------------------------------------------------------------------------------
 
-        Each theatre plays MOVIES_PER_THEATRE movies. Each movie gets two of the day's time slots.
-        """
+    def create_showtimes(self, rng, theatres, movies):
+        """Create every theatre's timetable for the next DAYS_AHEAD days."""
+        film_by_title = {film.title: film for film in FILMS}
+        info_by_slug = {info.slug: info for info in CITIES}
         today = timezone.localdate()
-        # The time zone from settings.TIME_ZONE (Asia/Kolkata), so "10:00" means 10 a.m. in India.
-        local_tz = timezone.get_current_timezone()
         showtimes = []
 
         for theatre in theatres:
-            for movie in rng.sample(movies, MOVIES_PER_THEATRE):
-                for day_offset in range(DAYS_AHEAD):
-                    show_date = today + timedelta(days=day_offset)
-                    for slot in sorted(rng.sample(SHOW_SLOTS, 2)):
-                        start_time = datetime.combine(show_date, slot, tzinfo=local_tz)
-                        showtimes.append(self.build_showtime(rng, theatre, movie, start_time))
+            city = info_by_slug[theatre.city.slug]
+
+            def weight(movie, city=city):
+                """How much this city wants this film: local language x how big the film is."""
+                film = film_by_title[movie.title]
+                return city.language_weights.get(movie.language, 0.5) * film.popularity
+
+            playing = self.pick_weighted(rng, movies, weight, FILMS_PER_THEATRE)
+            for day_offset in range(DAYS_AHEAD):
+                day = today + timedelta(days=day_offset)
+                # Only films already released on that day: a film opening on the 24th gets
+                # shows from the 24th. If none of this theatre's picks are out yet, use any
+                # released film.
+                released = [m for m in playing if m.release_date <= day] or [
+                    m for m in movies if m.release_date <= day
+                ]
+                for screen, start, movie in self.day_schedule(rng, day, released, weight):
+                    showtimes.append(
+                        self.build_showtime(rng, city, theatre, screen, movie, start, film_by_title)
+                    )
 
         # batch_size keeps each INSERT statement to a reasonable size.
         return Showtime.objects.bulk_create(showtimes, batch_size=500)
 
-    def build_showtime(self, rng, theatre, movie, start_time):
-        """Build (but don't save) one Showtime with random format, price, language and seats."""
-        show_format = rng.choices(FORMATS, weights=FORMAT_WEIGHTS)[0]
-        # Prices vary a little around the format's base price, in steps of 10 rupees.
-        price = Decimal(BASE_PRICE[show_format] + rng.randrange(0, 60, 10))
+    def pick_weighted(self, rng, items, weight, count):
+        """Choose `count` different items; heavier items are more likely to be chosen."""
+        remaining = list(items)
+        chosen = []
+        while remaining and len(chosen) < count:
+            item = rng.choices(remaining, weights=[weight(i) for i in remaining])[0]
+            chosen.append(item)
+            remaining.remove(item)
+        return chosen
 
-        # Sometimes a non-Hindi film is shown dubbed in Hindi.
+    def day_schedule(self, rng, day, movies, weight):
+        """One theatre's shows for one day, as (screen number, start time, movie).
+
+        Each screen runs films back to back from the morning: a show's end + turnaround = the next
+        show's start. So shows on one screen never overlap, and long films (King, 3h18m) leave
+        room for fewer shows. Screens are added until the day's target is reachable, then random
+        shows are dropped down to the target (real timetables have gaps too).
+        """
+        target = rng.randint(*SHOWS_PER_DAY)
+        local_tz = timezone.get_current_timezone()
+        last_start = datetime.combine(day, LAST_SHOW_STARTS_BY, tzinfo=local_tz)
+        shows = []
+
+        for screen in range(1, SCREENS[1] + 1):
+            if screen > SCREENS[0] and len(shows) >= target:
+                break  # 3 screens are enough today
+            # Stagger the first show per screen: 9:00, 9:15, ... 10:00.
+            start = datetime.combine(day, FIRST_SHOW, tzinfo=local_tz) + timedelta(
+                minutes=15 * rng.randint(0, 4)
+            )
+            while start <= last_start:
+                movie = rng.choices(movies, weights=[weight(m) for m in movies])[0]
+                shows.append((screen, start, movie))
+                start = self.next_start(start, movie.runtime_minutes)
+
+        # Keep a random selection of `target` shows, then put them in time order.
+        shows = rng.sample(shows, min(target, len(shows)))
+        return sorted(shows, key=lambda show: (show[1], show[0]))
+
+    def next_start(self, start, runtime_minutes):
+        """When the screen is free again: after the film and the turnaround, on a 5-minute mark."""
+        free_at = start + timedelta(minutes=runtime_minutes + TURNAROUND_MINUTES)
+        # e.g. free at 14:32 -> next show at 14:35. (Start times are always whole minutes.)
+        round_up = math.ceil(free_at.minute / 5) * 5 - free_at.minute
+        return free_at + timedelta(minutes=round_up)
+
+    def build_showtime(self, rng, city, theatre, screen, movie, start_time, film_by_title):
+        """Build (but don't save) one Showtime with a made-up format, price, language and seats."""
+        film = film_by_title[movie.title]
+        if film.big:
+            show_format = rng.choices(BIG_FILM_FORMATS, weights=BIG_FILM_FORMAT_WEIGHTS)[0]
+        else:
+            show_format = Showtime.Format.TWO_D
+
+        # Price: format + city + evening premium, varying in steps of 10 rupees.
+        price = BASE_PRICE[show_format] + city.price_premium + rng.randrange(0, 60, 10)
+        if start_time.time() >= EVENING_FROM:  # local (Indian) wall-clock time
+            price += EVENING_PREMIUM
+
+        # Some shows are dubbed into the city's main language (e.g. Avengers in Tamil in Chennai).
         language = movie.language
-        if movie.language != "Hindi" and rng.random() < 0.2:
-            language = "Hindi"
+        if movie.language != city.main_language and rng.random() < DUB_CHANCE:
+            if city.main_language in city.language_weights:
+                language = city.main_language
 
         seats_left = rng.randint(0, 200)
         if rng.random() < 0.02:
@@ -218,13 +480,13 @@ class Command(BaseCommand):
         return Showtime(
             source=SOURCE,
             # Built from stable parts, so the same show always gets the same ID.
-            external_id=f"show-{theatre.external_id}-{movie.external_id}-{start_time:%Y%m%d%H%M}",
+            external_id=f"show-{theatre.external_id}-s{screen}-{start_time:%Y%m%d%H%M}",
             movie=movie,
             theatre=theatre,
             start_time=start_time,
             format=show_format,
             language=language,
-            price=price,
+            price=Decimal(price),
             status=status,
             seats_left=seats_left,
         )

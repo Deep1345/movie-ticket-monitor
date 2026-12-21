@@ -2,9 +2,9 @@ import Poster from "./Poster.jsx";
 
 // Decorative wall of generated posters beside the login/register forms.
 const WALL = [
-  "Neon Monsoon", "The Last Ferry", "Silk Route", "Garden City", "Red Earth", "Kaveri Nights",
-  "Pixel Warriors", "Coromandel", "Deccan Thunder", "Marine Drive", "Midnight", "Monsoon Letter",
-  "Velvet Rain", "Paper Moon", "Iron Tide", "Saffron Sky",
+  "Avengers: Doomsday", "Dune: Part Three", "King", "Ramayana", "Jailer 2", "Vrushakarma",
+  "King 100", "Athimanoharam", "Train", "Mr. Bhaarath", "Mayan", "Dune: Part Three",
+  "King", "Avengers: Doomsday", "Jailer 2", "Ramayana",
 ];
 
 export default function AuthShell({ title, subtitle, children }) {
