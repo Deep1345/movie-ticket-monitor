@@ -14,6 +14,11 @@ from rest_framework import serializers
 
 from .models import EventType, Subscription
 
+# Each user can have at most this many ACTIVE watchlists (paused ones don't count). Every active
+# watchlist is checked against every change event from Day 11, so this keeps that work bounded
+# and stops one account from creating thousands.
+MAX_ACTIVE_WATCHLISTS = 20
+
 
 class SubscriptionSerializer(serializers.ModelSerializer):
     """A watchlist. The owner is never a field: the view sets it from the logged-in user."""
@@ -83,7 +88,33 @@ class SubscriptionSerializer(serializers.ModelSerializer):
             )
         if errors:
             raise serializers.ValidationError(errors)
+
+        self.check_active_limit(attrs)
         return attrs
+
+    def check_active_limit(self, attrs):
+        """Refuse to make a watchlist active when the user already has MAX_ACTIVE_WATCHLISTS.
+
+        Only a watchlist that *becomes* active is checked: a new one (active unless sent with
+        "is_active": false), or a paused one being resumed. Pausing, deleting, or editing an
+        already active one is always allowed, so a user at the limit is never stuck.
+
+        The error isn't about one field, so it's raised without a field name. The API's error
+        handler (core/exceptions.py) then uses it as the error message.
+        """
+        request = self.context.get("request")
+        if request is None:
+            return  # used outside a request (e.g. in a unit test): there is no user to count
+        will_be_active = attrs.get("is_active", self.instance.is_active if self.instance else True)
+        was_active = self.instance is not None and self.instance.is_active
+        if not will_be_active or was_active:
+            return
+        active = Subscription.objects.filter(user=request.user, is_active=True).count()
+        if active >= MAX_ACTIVE_WATCHLISTS:
+            raise serializers.ValidationError(
+                f"You already have {MAX_ACTIVE_WATCHLISTS} active watchlists, the maximum. "
+                "Pause or delete one first."
+            )
 
     def value_of(self, field, attrs):
         """The value this field will have after saving: the new one if sent, else the saved one."""

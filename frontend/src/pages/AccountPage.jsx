@@ -1,7 +1,9 @@
+import { Link } from "react-router";
+
 import { useAuth } from "../auth.jsx";
 import { TicketIcon } from "../components/Icons.jsx";
 
-// A protected page (wrapped in <RequireAuth> in main.jsx). Watchlists and alerts join it later.
+// A protected page (wrapped in <RequireAuth> in main.jsx). Alerts join it later.
 export default function AccountPage() {
   const { user } = useAuth();
   return (
@@ -20,10 +22,15 @@ export default function AccountPage() {
       <div className="coming-soon">
         <TicketIcon size={28} />
         <div>
-          <h3>Watchlists &amp; alerts are coming</h3>
+          <h3>Your watchlists</h3>
           <p className="muted">
-            Soon you'll be able to watch a movie, theatre or format and get a live alert when seats open up, a show
-            starts filling fast, or a new showtime appears.
+            Watch a movie, theatre or format. Live alerts, when seats open up, a show starts filling fast or a new
+            showtime appears, are coming soon.
+          </p>
+          <p>
+            <Link to="/watchlists" className="button button-small">
+              Manage watchlists
+            </Link>
           </p>
         </div>
       </div>

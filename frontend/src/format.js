@@ -53,3 +53,14 @@ export function groupBy(items, keyOf) {
   }
   return [...groups.entries()];
 }
+
+// The changes a watchlist can alert about (backend: watchlists/models.py EventType).
+export const EVENT_TYPES = [
+  { value: "new_movie_in_city", label: "Movie arrives in the city" },
+  { value: "new_showtime", label: "New showtime" },
+  { value: "seats_available", label: "Seats available again" },
+  { value: "filling_fast", label: "Filling fast" },
+  { value: "sold_out", label: "Sold out" },
+  { value: "cancelled", label: "Cancelled" },
+];
+export const eventTypeLabel = (value) => EVENT_TYPES.find((e) => e.value === value)?.label ?? value;

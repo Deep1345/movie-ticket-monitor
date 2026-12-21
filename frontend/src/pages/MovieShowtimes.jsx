@@ -61,6 +61,13 @@ export default function MovieShowtimes() {
                 </span>
                 <span className="pill">Released {m.release_date}</span>
               </div>
+              {/* Opens the watchlist form with this movie (and city, if chosen) filled in.
+                  Logged-out visitors are sent to log in first, then come back here. */}
+              <div className="hero-actions">
+                <Link to={`/watchlists${query({ new: 1, movie: m.id, city })}`} className="button">
+                  🔔 Watch this movie
+                </Link>
+              </div>
             </div>
           </div>
         ) : (

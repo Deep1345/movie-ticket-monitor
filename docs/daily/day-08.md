@@ -145,8 +145,14 @@ That's one `COUNT(*)` and one `SELECT … JOIN … JOIN … JOIN` for the page, 
 
 ## 6. Own-it review
 
-Today's Own-it task is to cap each user at 20 active watchlists with a clear validation error. It's yours to do;
-ask for a review when you've written it. Hints:
-- Where should the check live so it covers POST *and* a PATCH that resumes a paused watchlist?
-- What should the error look like in the `{"error": {...}}` format?
-- Which test proves the 21st fails and a paused one doesn't count?
+Today's Own-it task is to cap each user at 20 active watchlists with a clear validation error.
+
+**Done on Day 9, at the developer's request.** See `SubscriptionSerializer.check_active_limit()` and the "At most 20
+active watchlists" tests in `watchlists/tests/test_api.py`. `docs/daily/day-09.md` (Own-it review) explains where
+the check lives, the error it returns, and the one known gap: two simultaneous requests.
+
+Questions to check your understanding:
+- Why does the check live in the serializer and not in `perform_create()`? (Hint: resuming a paused watchlist is a
+  PATCH.)
+- Why is a user at the limit still allowed to *edit* an active watchlist?
+- Which test would fail if the comparison were `>` instead of `>=`?

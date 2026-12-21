@@ -51,8 +51,8 @@ export function query(params) {
   return text ? `?${text}` : "";
 }
 
-// --- Writes (POST) -------------------------------------------------------------------------------
-// Django requires the csrftoken cookie's value in an X-CSRFToken header on every POST.
+// --- Writes (POST, PATCH, DELETE) -------------------------------------------------------------------------------
+// Django requires the csrftoken cookie's value in an X-CSRFToken header on every write.
 
 function getCookie(name) {
   const match = document.cookie.split("; ").find((part) => part.startsWith(`${name}=`));
@@ -64,9 +64,10 @@ async function csrfToken() {
   return getCookie("csrftoken");
 }
 
-export async function apiPost(path, data) {
+// Sends a request that changes data (POST, PATCH, DELETE) with the CSRF token.
+async function apiSend(method, path, data) {
   const response = await fetch(path, {
-    method: "POST",
+    method,
     credentials: "same-origin",
     headers: {
       Accept: "application/json",
@@ -76,7 +77,12 @@ export async function apiPost(path, data) {
     },
     body: data === undefined ? undefined : JSON.stringify(data),
   });
+  // 204 No Content (e.g. after DELETE) has no body to read.
   const body = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) throw new ApiError(response.status, body);
   return body;
 }
+
+export const apiPost = (path, data) => apiSend("POST", path, data);
+export const apiPatch = (path, data) => apiSend("PATCH", path, data);
+export const apiDelete = (path) => apiSend("DELETE", path);

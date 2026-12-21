@@ -10,6 +10,7 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import sys
 from pathlib import Path
 
 import environ
@@ -272,14 +273,56 @@ REST_FRAMEWORK = {
     "NUM_PROXIES": env.int("DJANGO_NUM_PROXIES", default=None),
 }
 
-# Cache: fast temporary key-value storage. DRF throttles keep their counters here
-# (key "throttle_anon_<ip>" -> list of request times).
-# LocMemCache lives in the memory of ONE process. So for now: each gunicorn worker counts
-# separately (2 workers = a client effectively gets twice the limit), and a restart forgets
-# everything. Day 9 switches this to Redis, which all processes share, so a limit means one limit.
-CACHES = {
-    "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
-}
+# Cache: fast temporary key-value storage, shared by:
+# - DRF throttles: their counters (key "throttle_anon_<ip>" -> list of request times);
+# - the catalogue list endpoints (catalog/cache.py): whole API responses for a short time.
+#
+# Why Redis and not LocMemCache (Django's default, "local memory")?
+# LocMemCache lives inside ONE process. gunicorn runs several worker processes (render.yaml: 2),
+# and each would have its own separate cache:
+# - throttles: each worker counts on its own, so with 2 workers a client gets twice the limit;
+# - invalidation: when catalogue data changes, only the worker that saw the change would forget
+#   its cached pages; the others keep serving the old ones;
+# - a restart or deploy empties it.
+# Redis is one separate server that every process talks to, so they all share one cache.
+#
+# REDIS_URL set   -> Redis (e.g. redis://localhost:6379/0 locally; a hosted Redis in production).
+# REDIS_URL unset -> LocMemCache, so the app still runs without Redis (the Render site does,
+#                    until a Redis is added there).
+# Tests always use LocMemCache: fast, nothing to install, and they can't wipe your dev cache.
+REDIS_URL = env("REDIS_URL", default="")
+TESTING = "pytest" in sys.modules
+
+if REDIS_URL and not TESTING:
+    CACHES = {
+        "default": {
+            # Django's built-in Redis cache, plus a safety net: if Redis goes down, the site keeps
+            # working without a cache instead of failing every request (see core/cache.py).
+            "BACKEND": "core.cache.ResilientRedisCache",
+            "LOCATION": REDIS_URL,
+            # Every key starts with "mtm:" so this app's keys are easy to find in redis-cli and
+            # can't clash with another app using the same Redis.
+            "KEY_PREFIX": "mtm",
+            # Default lifetime of a cached value, in seconds (each use can set its own).
+            "TIMEOUT": 300,
+            "OPTIONS": {
+                # Give up quickly when Redis is unreachable (instead of hanging the request),
+                # then core/cache.py falls back to "nothing cached".
+                "socket_connect_timeout": 0.5,
+                "socket_timeout": 0.5,
+            },
+        }
+    }
+else:
+    CACHES = {
+        "default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"},
+    }
+
+# How long a cached catalogue list page lives (catalog/cache.py), in seconds. Changes to the data
+# invalidate pages immediately, so this mainly bounds time-based staleness: showtime lists hide
+# shows that have started, and a cached page can still include a show that started up to this
+# many seconds ago.
+CATALOG_CACHE_SECONDS = env.int("CATALOG_CACHE_SECONDS", default=60)
 
 # drf-spectacular: the OpenAPI schema at /api/schema/ and Swagger UI at /api/docs/
 # https://drf-spectacular.readthedocs.io/en/latest/settings.html
@@ -339,6 +382,8 @@ LOGGING = {
         "core.exceptions": {"handlers": ["console"], "level": "ERROR", "propagate": False},
         # One line per request with its query count (core/middleware.py).
         "core.queries": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        # "Redis unavailable" warnings from core/cache.py.
+        "core.cache": {"handlers": ["console"], "level": "WARNING", "propagate": False},
         # Every SQL statement with its duration, when LOG_SQL is on.
         "django.db.backends": {
             "handlers": ["console"],

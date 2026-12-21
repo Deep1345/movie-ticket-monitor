@@ -12,8 +12,9 @@ export default function AuthShell({ title, subtitle, children }) {
     <div className="auth-shell">
       <div className="auth-art" aria-hidden="true">
         <div className="poster-wall">
-          {WALL.map((name) => (
-            <Poster key={name} title={name} size="sm" />
+          {/* Titles repeat to fill the wall, so the position is the key (the list never changes). */}
+          {WALL.map((name, index) => (
+            <Poster key={index} title={name} size="sm" />
           ))}
         </div>
         <div className="auth-art-caption">

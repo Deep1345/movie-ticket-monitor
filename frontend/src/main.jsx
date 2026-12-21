@@ -12,6 +12,7 @@ import MovieShowtimes from "./pages/MovieShowtimes.jsx";
 import NotFound from "./pages/NotFound.jsx";
 import RegisterPage from "./pages/RegisterPage.jsx";
 import TheatrePage from "./pages/TheatrePage.jsx";
+import WatchlistsPage from "./pages/WatchlistsPage.jsx";
 import "./styles.css";
 
 createRoot(document.getElementById("root")).render(
@@ -31,6 +32,14 @@ createRoot(document.getElementById("root")).render(
               element={
                 <RequireAuth>
                   <AccountPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="watchlists"
+              element={
+                <RequireAuth>
+                  <WatchlistsPage />
                 </RequireAuth>
               }
             />

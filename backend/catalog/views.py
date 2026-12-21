@@ -5,6 +5,10 @@ catalog/urls.py turns each viewset into URLs. All of these are read-only (GET on
 
 The catalogue is public: every viewset sets permission_classes = [AllowAny] explicitly, because
 the project default (settings.REST_FRAMEWORK) is IsAuthenticated, meaning "logged-in users only".
+
+The four list endpoints are cached (CachedListMixin, catalog/cache.py): an identical request within
+CATALOG_CACHE_SECONDS is answered from Redis without touching the database, and any change to the
+catalogue invalidates all of them at once. Detail endpoints (/api/movies/{id}/) are not cached.
 """
 
 from django.db.models import Count, Q
@@ -13,6 +17,7 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework import filters, mixins, viewsets
 from rest_framework.permissions import AllowAny
 
+from .cache import CachedListMixin
 from .filters import SHOWING_STATUSES, MovieFilter, ShowtimeFilter, TheatreFilter
 from .models import City, Movie, Showtime, Theatre
 from .serializers import (
@@ -23,7 +28,7 @@ from .serializers import (
 )
 
 
-class CityViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+class CityViewSet(CachedListMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
     """GET /api/cities/ — all cities, each with its number of movies showing and theatres.
 
     Built from a mixin instead of ReadOnlyModelViewSet because the API contract only has a list
@@ -70,7 +75,7 @@ class CityViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
         )
 
 
-class MovieViewSet(viewsets.ReadOnlyModelViewSet):
+class MovieViewSet(CachedListMixin, viewsets.ReadOnlyModelViewSet):
     """GET /api/movies/ (list) and GET /api/movies/{id}/ (detail).
 
     Filters: ?city=<slug>, ?language=<language>, ?search=<words in the title>.
@@ -88,7 +93,7 @@ class MovieViewSet(viewsets.ReadOnlyModelViewSet):
     search_fields = ["title"]
 
 
-class TheatreViewSet(viewsets.ReadOnlyModelViewSet):
+class TheatreViewSet(CachedListMixin, viewsets.ReadOnlyModelViewSet):
     """GET /api/theatres/ (list) and GET /api/theatres/{id}/ (detail). Filter: ?city=<slug>."""
 
     permission_classes = [AllowAny]  # public: no login needed
@@ -100,7 +105,7 @@ class TheatreViewSet(viewsets.ReadOnlyModelViewSet):
     filterset_class = TheatreFilter
 
 
-class ShowtimeViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+class ShowtimeViewSet(CachedListMixin, mixins.ListModelMixin, viewsets.GenericViewSet):
     """GET /api/showtimes/ — upcoming showtimes with status and seats left, earliest first.
 
     Shows that have already started are never listed: users can't book them, so they are noise.

@@ -1,5 +1,5 @@
 # Progress
-**Current day:** 8 (complete)   **Last completed step:** D08.S4   **Next step:** D09.S1
+**Current day:** 9 (complete)   **Last completed step:** D09.S3   **Next step:** D10.S1
 
 ---
 
@@ -1702,3 +1702,185 @@ open ones. They are listed here so it's clear these weren't hand-written practic
 **Suggestions / follow-ups** (not done)
 - Own-it: the 20-active-watchlists cap (for the developer).
 - Deploy note: Render runs the new `watchlists` migration automatically on the next deploy.
+
+---
+
+## D09.S1 — [UI] My Watchlists page and "Watch this movie"  ✅ Done
+**Date:** 2026-12-21
+
+**What was done**
+- New page `/watchlists` (login required). It lists your watchlists as cards in plain words, e.g. "King in Chennai ·
+  AGS Cinemas · IMAX 2D · 28–30 Dec · Alerts for: Seats available again, Filling fast".
+  - Each card has **Pause/Resume** (PATCH `is_active`) and **Delete** (with a confirm). Paused cards are dimmed.
+- Create form:
+  - city, then movie, theatre (only the chosen city's), format, from and to dates, and event-type checkboxes;
+  - the API's field errors appear under the matching input.
+- **"Watch this movie"** on the movie page opens `/watchlists?new=1&movie=<id>&city=<slug>` with the form filled in.
+  Logged-out visitors are sent to log in and come back to the form.
+- A "Watchlists" link in the header; the Account page links to it.
+- `api.js`: `apiPatch` and `apiDelete`, sharing one `apiSend()` with `apiPost` (which adds the CSRF header).
+- Fixed a React warning on the login and register pages: the poster wall repeats titles, so titles can't be keys.
+
+**Files**
+- `frontend/src/pages/WatchlistsPage.jsx` — created
+- `frontend/src/api.js`, `format.js` (`EVENT_TYPES`), `main.jsx` (route), `components/Layout.jsx`,
+  `components/AuthShell.jsx`, `pages/MovieShowtimes.jsx`, `pages/AccountPage.jsx`, `styles.css` — changed
+
+**How to verify**
+- `npm run build` succeeds.
+- Driven in headless Chrome against the dev servers, with a temporary user (since deleted):
+  - log in;
+  - "Watch this movie" on King opens the form with Chennai and King pre-selected;
+  - dates backwards shows "The end date can't be before the start date." under "To date";
+  - save creates the card, Pause dims it and shows "Resume", Delete removes it;
+  - no browser console errors.
+- Manually: `npm run dev` plus `runserver`, log in, open a movie, press "Watch this movie".
+
+**Concepts to study**
+- Forms that send ids with `null` for "any", and show server-side validation errors per field (`errorsFrom`).
+- Dependent selects: the theatre list reloads when the city changes, and the chosen theatre is cleared.
+- React list keys must be unique and stable. Use an id, or the position only for a list that never changes.
+
+**Decisions and trade-offs**
+- The form lives on the watchlists page and opens via `?new=1`, not a separate route. The movie page's link and the
+  "New watchlist" button share one form.
+- No edit form for existing watchlists (only pause, resume and delete), as in the plan's step. Editing can reuse
+  this form with PATCH later.
+
+**Suggestions / follow-ups** (not done)
+- Edit an existing watchlist in the same form.
+- A "Watch this theatre" button on the theatre page would work the same way (`?theatre=`).
+
+---
+
+## D09.S2 — Redis as Django's cache (and for throttles)  ✅ Done
+**Date:** 2026-12-21
+
+**What was done**
+- Redis 8 installed with Homebrew and running as a background service (`brew services start redis`).
+- The Python client `redis==8.2.1` was added to `requirements.txt`. It's needed by Django's built-in
+  `django.core.cache.backends.redis.RedisCache`. No `django-redis` is needed.
+- `settings.CACHES` chooses Redis or local memory:
+  - **`REDIS_URL` set:** Redis, with key prefix `mtm`, a 300 s default lifetime and 0.5 s socket timeouts.
+  - **Not set, or under pytest:** `LocMemCache`. The Render site keeps working without Redis, and tests can't wipe
+    the dev cache.
+- **Throttle counters are now in Redis**, because DRF throttles use the default cache. Keys look like
+  `mtm:1:throttle_anon_127.0.0.1` and expire after 60 s.
+- **`core/cache.py` `ResilientRedisCache`:** if Redis can't be reached, reads return "not cached", writes are
+  skipped, and a warning is logged, so the API keeps answering (failure scenario 3).
+- The settings comment explains why `LocMemCache` breaks with several processes: separate counters per gunicorn
+  worker, invalidation that reaches only one worker, and everything lost on restart.
+
+**Files**
+- `backend/core/cache.py` — created
+- `backend/core/tests/test_cache.py` — created: Redis down (direct calls and a real API request), LocMem's
+  separate counters vs Redis's shared counter, key prefix and TTL
+- `backend/config/settings.py` — changed: `REDIS_URL`, `TESTING`, `CACHES`, `core.cache` logger
+- `backend/requirements.txt` — `redis==8.2.1`. `.env.example` (and your local `.env`) — `REDIS_URL`
+
+**How to verify**
+- `redis-cli ping` returns `PONG`.
+- `cd backend && ../.venv/bin/pytest core/tests/test_cache.py -q` gives 5 passed. The two live-Redis tests skip if
+  Redis isn't running.
+- Live check with `runserver`:
+  - 3 requests leave `mtm:1:throttle_anon_127.0.0.1` and `mtm:1:throttle_user_127.0.0.1` in Redis with a 60 s TTL;
+  - `brew services stop redis`: requests still return 200, with "Redis unavailable" logged;
+  - `brew services start redis`: Redis is used again without restarting Django.
+- Mutation check: with Django's plain `RedisCache`, the Redis-down API test returns 500. Restored.
+
+**Concepts to study**
+- A cache *backend* is just an object with `get`, `set`, `incr` and so on. `CACHES` picks it, and code using
+  `django.core.cache.cache` doesn't change.
+- Process memory vs a shared server: why `LocMemCache` is fine for one process and wrong for gunicorn's workers.
+- TTL: Redis deletes a key by itself when its time runs out. Throttle keys live as long as their window (60 s).
+- Fail open: when a helper service like a cache dies, degrade (slower, no rate limits) rather than go down.
+
+**Decisions and trade-offs**
+- Django's built-in Redis backend plus a small subclass, rather than `django-redis`: no extra dependency.
+- **Throttles fail open** when Redis is down: requests aren't limited rather than all refused. Availability beats
+  strict limits for this app.
+- Tests use `LocMemCache`, except the 2 tests that talk to a real Redis on database 15 (away from dev data in 0).
+  Those are skipped when Redis isn't running.
+
+**Suggestions / follow-ups** (not done)
+- **Production:** the Render site has no Redis yet, so it still uses `LocMemCache` with 2 workers. Render's free
+  Key Value (Redis-compatible) service would fix that: create it, then set `REDIS_URL` on the web service. Your
+  choice; not done.
+
+---
+
+## D09.S3 — Cache the catalogue lists, with version-key invalidation  ✅ Done
+**Date:** 2026-12-21
+
+**What was done**
+- `catalog/cache.py`:
+  - `CachedListMixin` caches the `list` response data of `/api/cities/`, `/api/movies/`, `/api/theatres/` and
+    `/api/showtimes/` for `CATALOG_CACHE_SECONDS` (default 60, from an environment variable);
+  - only 200 responses are stored, and an `X-Cache: HIT|MISS` header shows which happened;
+  - keys are `catalog:<version>:<host><path>?<sorted query>`, so the order of parameters doesn't matter.
+- **Invalidation:** every key contains the catalogue version, and `bump_catalog_version()` (an `INCR`) makes all
+  old pages unreachable at once.
+  - The version starts from the current time in milliseconds, so it never repeats after Redis is emptied.
+  - `catalog/signals.py` bumps on `post_save` and `post_delete` of City, Movie, Theatre and Showtime: immediately,
+    and again after the commit.
+  - `seed_data` bumps after its commit, because bulk writes skip signals.
+- With the cache unavailable (`catalogue_version()` returns None), nothing is cached and requests go to the
+  database.
+- **Day 8 Own-it, done at the developer's request.** At most **20 active watchlists** per user
+  (`SubscriptionSerializer.check_active_limit()`).
+  - It's checked only when a watchlist becomes active (create or resume). Paused watchlists and other users'
+    don't count.
+  - The error is a 400 with a clear message and no field.
+- **Day 9 Own-it, done:** inspected the cache keys and TTLs with `redis-cli` (output in `docs/daily/day-09.md`).
+- `docs/daily/day-09.md` covers caching trade-offs (staleness, invalidation, memory, complexity), a walkthrough,
+  and a quiz. `day-08.md` now marks its Own-it as done.
+
+**Files**
+- `backend/catalog/cache.py`, `backend/catalog/signals.py`, `backend/catalog/tests/test_cache.py` — created
+- `backend/catalog/apps.py` (connects the signals in `ready()`), `catalog/views.py` (mixin on the 4 list
+  viewsets), `catalog/management/commands/seed_data.py` (bump after commit), `config/settings.py`
+  (`CATALOG_CACHE_SECONDS`) — changed
+- `backend/watchlists/serializers.py`, `watchlists/tests/test_api.py` (6 tests) — the cap
+- `docs/daily/day-09.md` — created; `docs/daily/day-08.md` — Own-it marked done
+
+**How to verify**
+- `cd backend && ../.venv/bin/pytest -q` gives **288 passed**, 98% coverage.
+  - `catalog/cache.py`, `core/cache.py` and `watchlists/serializers.py` are at 100%.
+  - ruff, `makemigrations --check` and `spectacular --validate --fail-on-warn` are clean.
+  - `check --deploy` shows only the 2 known HSTS warnings, and `npm run build` succeeds.
+- Hits: the second identical request to each list endpoint runs **0 queries** (`django_assert_num_queries(0)`).
+- Changes: a new, edited or deleted movie, and a new showtime (city counts), are visible on the next request.
+  `seed_data --reset` invalidates too.
+- Live with Redis:
+  - the first request ran 2 queries (MISS), and the same request with the parameters reordered ran 0 (HIT);
+  - `movie.save()` in the shell moved `catalog:version` on by 2, and the next request was a MISS.
+- Mutation checks:
+  - disabling the signal handler fails 4 tests;
+  - removing `seed_data`'s bump fails 1;
+  - a cap of `>` instead of `>=` fails 2;
+  - blocking edits at the cap fails 1.
+  - All were restored.
+
+**Concepts to study**
+- Version-key invalidation vs deleting keys; coarse vs fine-grained invalidation.
+- Django signals (`post_save`, `post_delete`, `AppConfig.ready()`), and why bulk operations skip them.
+- `transaction.on_commit()`, and pytest-django's `django_capture_on_commit_callbacks` to run those callbacks in tests.
+- What to cache: shared, public, read-heavy data. Never per-user data under a shared key.
+
+**Decisions and trade-offs**
+- **One version for the whole catalogue.** Simple and impossible to get subtly wrong, but any change empties every
+  cached page. Fine while changes are rare; ingestion (Days 16–19) will bump on every sync, which is still correct.
+- **60 s TTL:** a cached showtimes page can list a show that started up to 60 s ago. Accepted; it's configurable.
+- **Detail endpoints aren't cached** (the plan asks for lists). They're single-row lookups by primary key.
+- **Signals on Showtime** make bulk queryset deletes send one signal per row. `seed_data --reset` went from 0.94 s
+  to 1.24 s on 2,633 showtimes. Acceptable for a demo command.
+- The watchlist cap isn't race-proof (two requests at 19 at once). It's a soft limit; a lock isn't worth it yet.
+
+**Suggestions / follow-ups** (not done)
+- **Production has no Redis yet**, so the Render site caches in each worker's memory.
+  - Data changes reach only the worker that made them; the other can serve a page up to 60 s old.
+  - Changes made from your machine (e.g. `seed_data` against Neon) reach neither worker; they show within 60 s.
+  - Adding Render's free Key Value service and setting `REDIS_URL` fixes this.
+  - **Update:** `render.yaml` now describes a free Key Value service linked as `REDIS_URL`, and
+    `docs/deploy.md` explains how to apply it (Blueprint sync, or by hand).
+- Day 16+ ingestion must call `bump_catalog_version()` after bulk updates (noted in `catalog/cache.py`).

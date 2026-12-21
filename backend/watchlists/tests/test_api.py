@@ -19,6 +19,7 @@ from rest_framework.test import APIClient
 from accounts.tests.factories import UserFactory
 from catalog.tests.factories import CityFactory, MovieFactory, TheatreFactory
 from watchlists.models import Subscription
+from watchlists.serializers import MAX_ACTIVE_WATCHLISTS
 from watchlists.tests.factories import SubscriptionFactory
 
 pytestmark = pytest.mark.django_db
@@ -287,3 +288,72 @@ def test_watchlists_are_in_the_api_docs(api_client):
 
     assert set(paths[URL]) == {"get", "post"}
     assert set(paths[f"{URL}{{id}}/"]) == {"get", "patch", "delete"}
+
+
+# --- At most 20 active watchlists per user (Day 8 Own-it) ----------------------------------------
+
+
+@pytest.fixture
+def asha_at_the_limit(asha, chennai):
+    """Asha with exactly MAX_ACTIVE_WATCHLISTS active watchlists, plus 3 paused ones."""
+    SubscriptionFactory.create_batch(MAX_ACTIVE_WATCHLISTS, user=asha, city=chennai)
+    return SubscriptionFactory.create_batch(3, user=asha, city=chennai, is_active=False)
+
+
+def test_creating_one_more_active_watchlist_than_the_limit_is_refused(
+    as_asha, asha_at_the_limit, chennai
+):
+    response = as_asha.post(URL, {"city": chennai.id}, format="json")
+
+    assert response.status_code == 400
+    error = response.json()["error"]
+    assert error["code"] == "validation_error"
+    assert error["message"] == (
+        "You already have 20 active watchlists, the maximum. Pause or delete one first."
+    )
+    assert error["fields"] == {}
+    assert Subscription.objects.filter(is_active=True).count() == MAX_ACTIVE_WATCHLISTS
+
+
+def test_paused_watchlists_do_not_count(as_asha, asha, chennai):
+    SubscriptionFactory.create_batch(MAX_ACTIVE_WATCHLISTS - 1, user=asha, city=chennai)
+    SubscriptionFactory.create_batch(5, user=asha, city=chennai, is_active=False)
+
+    response = as_asha.post(URL, {"city": chennai.id}, format="json")
+
+    assert response.status_code == 201
+
+
+def test_at_the_limit_a_new_paused_watchlist_is_allowed(as_asha, asha_at_the_limit, chennai):
+    response = as_asha.post(URL, {"city": chennai.id, "is_active": False}, format="json")
+
+    assert response.status_code == 201
+
+
+def test_at_the_limit_resuming_a_paused_one_is_refused(as_asha, asha_at_the_limit):
+    paused = asha_at_the_limit[0]
+
+    response = as_asha.patch(detail_url(paused), {"is_active": True}, format="json")
+
+    assert response.status_code == 400
+    paused.refresh_from_db()
+    assert paused.is_active is False
+
+
+def test_at_the_limit_active_watchlists_can_still_be_edited_and_paused(
+    as_asha, asha, asha_at_the_limit
+):
+    active = Subscription.objects.filter(user=asha, is_active=True).first()
+
+    edited = as_asha.patch(detail_url(active), {"format": "IMAX_2D"}, format="json")
+    paused = as_asha.patch(detail_url(active), {"is_active": False}, format="json")
+
+    assert edited.status_code == paused.status_code == 200
+
+
+def test_other_users_watchlists_do_not_count(client_for, ravi, chennai):
+    SubscriptionFactory.create_batch(MAX_ACTIVE_WATCHLISTS, city=chennai)  # other people's
+
+    response = client_for(ravi).post(URL, {"city": chennai.id}, format="json")
+
+    assert response.status_code == 201

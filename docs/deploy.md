@@ -90,6 +90,33 @@ Without the CLI, `export DATABASE_URL='...'` with the string from the Neon conso
   2. Set `DJANGO_NUM_PROXIES` to that number in the Render dashboard.
   - It's not preset, because a wrong value makes everyone share one IP, or trusts a faked one.
 
+## Redis on Render (added on Day 9)
+
+The app uses Redis for its cache and rate-limit counters when `REDIS_URL` is set (see `CACHES` in
+`config/settings.py`). Without it, each gunicorn worker keeps its own in-memory cache: limits are counted per
+worker, and a change can take up to 60 s to show.
+
+`render.yaml` describes a free **Key Value** service (`movie-ticket-monitor-cache`) and links its address to the
+web service as `REDIS_URL`.
+
+- **The site was created as a Blueprint:** in the dashboard open **Blueprints**, then your blueprint. If it doesn't
+  sync by itself, click **Manual Sync** and review the changes: one new Key Value service and one new env var.
+  Apply.
+- **The site was created by hand:**
+  1. **New → Key Value**, name `movie-ticket-monitor-cache`, plan **Free**, the **same region** as the web service.
+  2. On its page, copy the **Internal Key Value URL** (`redis://red-…:6379`). Don't paste it anywhere public.
+  3. Web service → **Environment** → add `REDIS_URL` = that URL → **Save** (it redeploys).
+
+Check it works:
+
+```console
+curl -sI https://movie-ticket-monitor.onrender.com/api/cities/ | grep -i x-cache   # x-cache: MISS
+curl -sI https://movie-ticket-monitor.onrender.com/api/cities/ | grep -i x-cache   # x-cache: HIT
+```
+
+The second request is HIT whichever worker answers it, because both share Redis. If Redis is ever down, the site
+keeps working without a cache and logs "Redis unavailable" (`core/cache.py`).
+
 ## Troubleshooting
 
 | Symptom | Likely cause |
@@ -103,5 +130,5 @@ Without the CLI, `export DATABASE_URL='...'` with the string from the Neon conso
 
 ## Later (Day 15+)
 
-Celery, Redis and websockets don't fit free PaaS tiers well. Once Docker Compose exists, move to one VPS (Oracle
+Celery workers and websockets don't fit free PaaS tiers well (Redis itself does, see above). Once Docker Compose exists, move to one VPS (Oracle
 Cloud "Always Free" or a small paid VPS) running `docker compose up` behind Caddy for HTTPS.

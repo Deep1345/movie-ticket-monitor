@@ -23,3 +23,21 @@ services:
       # Paste the Neon connection string in the Render dashboard when asked (never commit it).
       - key: DATABASE_URL
         sync: false
+      # Redis for the cache and rate-limit counters (Day 9). Filled in by Render from the Key Value
+      # service below; without it the app falls back to an in-memory cache per worker.
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: movie-ticket-monitor-cache
+          property: connectionString
+
+  # Render "Key Value" = a Redis-compatible server. Free plan: small, and emptied on restart,
+  # which is fine because it only holds the cache and throttle counters (both rebuild themselves).
+  - type: keyvalue
+    name: movie-ticket-monitor-cache
+    plan: free
+    # Empty list = no access from the internet; only services in this Render account can connect.
+    ipAllowList: []
+    # When full, drop the least recently used keys (right for a cache). If the catalogue version
+    # key is dropped, catalog/cache.py simply starts a new one.
+    maxmemoryPolicy: allkeys-lru

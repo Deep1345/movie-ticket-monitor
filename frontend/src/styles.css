@@ -776,3 +776,46 @@ a.venue-name:hover { color: var(--accent); text-decoration: none; }
   .theatres-with-map .theatre-map { position: static; order: -1; height: 320px; }
   .theatre-hero-with-map { grid-template-columns: 1fr; }
 }
+
+/* --- Watchlists (/watchlists) -------------------------------------------------------------- */
+.page-heading { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
+.page-heading h1 { margin: 0; }
+.page-heading p { margin: 0.3rem 0 0; }
+
+.watchlist-list { display: flex; flex-direction: column; gap: 0.8rem; }
+.watchlist-card {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 1rem;
+  padding: 1rem 1.15rem; border-radius: 14px; background: var(--surface); border: 1px solid var(--border);
+  transition: opacity 0.2s;
+}
+.watchlist-card.paused { opacity: 0.6; }
+.watchlist-main { min-width: 0; flex: 1; }
+.watchlist-main h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; margin: 0 0 0.55rem; }
+.watchlist-main .pills { margin-bottom: 0.5rem; }
+.watchlist-main p { margin: 0; }
+.watchlist-actions { display: flex; gap: 0.5rem; }
+.button.danger { color: var(--red); }
+.button.danger:hover { border-color: var(--red); }
+
+.watchlist-form {
+  display: flex; flex-direction: column; gap: 1rem; margin-bottom: 1.5rem;
+  padding: 1.25rem; border-radius: 16px; background: var(--surface); border: 1px solid var(--border-strong);
+}
+.watchlist-form h2, .watchlist-form > p { margin: 0; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 1rem; }
+/* Selects inside .field look like the text inputs. */
+.field select {
+  font: inherit; font-size: 0.95rem; font-weight: 400; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px; padding: 0.7rem 0.85rem; cursor: pointer;
+}
+.field select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.field select:disabled { opacity: 0.6; cursor: default; }
+.event-types { border: 0; padding: 0; margin: 0; }
+.event-types legend { padding: 0; margin-bottom: 0.5rem; }
+.checkbox-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 0.45rem 1rem; }
+.checkbox { display: flex; align-items: center; gap: 0.5rem; font-weight: 500; color: var(--text); cursor: pointer; }
+.checkbox input { width: 1rem; height: 1rem; accent-color: var(--accent); }
+.form-actions { display: flex; justify-content: flex-end; gap: 0.6rem; }
+.header-link { color: var(--text-soft); font-weight: 600; font-size: 0.9rem; padding: 0.4rem 0.6rem; border-radius: 8px; }
+.header-link:hover, .header-link.active { color: var(--text); background: var(--surface); text-decoration: none; }
+.hero-actions { margin-top: 1rem; }

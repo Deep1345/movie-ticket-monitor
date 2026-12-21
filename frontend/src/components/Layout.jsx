@@ -42,6 +42,9 @@ function UserMenu() {
 
   return (
     <div className="user-menu">
+      <NavLink to="/watchlists" className="header-link">
+        Watchlists
+      </NavLink>
       <NavLink to="/account" className="user-chip">
         <span className="avatar">{(user.first_name || user.username).slice(0, 1).toUpperCase()}</span>
         <span className="user-name">{user.first_name || user.username}</span>

@@ -32,6 +32,7 @@ from django.db import transaction
 from django.db.models import ProtectedError
 from django.utils import timezone
 
+from catalog.cache import bump_catalog_version
 from catalog.models import City, Movie, Showtime, Theatre
 
 SOURCE = "seed"
@@ -315,6 +316,9 @@ class Command(BaseCommand):
             theatres = self.save_theatres(cities)
             self.remove_old_rows(cities, movies, theatres)
             showtimes = self.create_showtimes(rng, theatres, movies)
+            # bulk_create and upserts skip Django's signals, so the cached catalogue pages
+            # must be invalidated by hand (see catalog/cache.py), after the commit.
+            transaction.on_commit(bump_catalog_version)
 
         self.stdout.write(
             self.style.SUCCESS(
