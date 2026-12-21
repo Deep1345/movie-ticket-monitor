@@ -10,10 +10,14 @@ from django.core.management import CommandError, call_command
 from django.db.models import Count, F
 from django.db.models.functions import TruncDate
 
-from catalog.management.commands.seed_data import FILMS
+from catalog.management.commands.seed_data import CITIES, FILMS
 from catalog.models import City, Movie, Showtime, Theatre
 from catalog.tests.factories import CityFactory, MovieFactory
 from watchlists.tests.factories import SubscriptionFactory
+
+# Taken from the seed's own lists, so adding a city or cinema doesn't mean editing these tests.
+NUM_CITIES = len(CITIES)
+NUM_THEATRES = sum(len(city.cinemas) for city in CITIES)
 
 pytestmark = pytest.mark.django_db
 
@@ -65,13 +69,13 @@ def snapshot():
 def test_seed_creates_the_expected_amount_of_data():
     output = run_seed("--seed", "42")
 
-    assert City.objects.count() == 5
+    assert City.objects.count() == NUM_CITIES
     assert Movie.objects.count() == len(FILMS)
-    assert Theatre.objects.count() == 30
-    # 30 theatres x 7 days x 10-15 shows a day
-    assert 30 * 7 * 10 <= Showtime.objects.count() <= 30 * 7 * 15
+    assert Theatre.objects.count() == NUM_THEATRES
+    # every theatre x 7 days x 10-15 shows a day
+    assert NUM_THEATRES * 7 * 10 <= Showtime.objects.count() <= NUM_THEATRES * 7 * 15
     assert not Showtime.objects.exclude(source="seed").exists()
-    assert "Seeded 5 cities" in output
+    assert f"Seeded {NUM_CITIES} cities" in output
 
 
 def test_real_cinemas_and_films():
@@ -98,18 +102,26 @@ def test_every_theatre_is_on_the_map_in_its_own_city():
             assert abs(lat - middle_lat) < 0.32 and abs(lng - middle_lng) < 0.32, name
 
 
-def test_films_have_posters_except_king_100():
+def test_every_film_has_a_tmdb_poster():
     run_seed()
 
-    without_poster = Movie.objects.filter(poster_url="").values_list("title", flat=True)
-
-    assert list(without_poster) == ["King 100"]  # no 2026 poster published yet
-    assert (
-        Movie.objects.exclude(poster_url="")
-        .filter(poster_url__startswith="https://image.tmdb.org/")
-        .count()
-        == len(FILMS) - 1
+    assert not Movie.objects.filter(poster_url="").exists()
+    assert Movie.objects.filter(poster_url__startswith="https://image.tmdb.org/").count() == len(
+        FILMS
     )
+    assert Movie.objects.get(title="King 100").poster_url.endswith(
+        "7EnXsmIxf4vpyPxJudbviZMq3wL.jpg"
+    )
+
+
+def test_ahmedabad_has_its_real_cinemas_on_the_map():
+    run_seed()
+
+    ahmedabad = Theatre.objects.filter(city__slug="ahmedabad")
+    assert ahmedabad.count() == 6
+    assert ahmedabad.filter(name="PVR Acropolis", area="Thaltej").exists()
+    assert not ahmedabad.filter(latitude__isnull=True).exists()
+    assert Showtime.objects.filter(theatre__city__slug="ahmedabad").exists()
 
 
 def test_every_theatre_runs_10_to_15_shows_a_day():
@@ -121,7 +133,7 @@ def test_every_theatre_runs_10_to_15_shows_a_day():
         .annotate(shows=Count("id"))
     )
 
-    assert len(per_theatre_day) == 30 * 7
+    assert len(per_theatre_day) == NUM_THEATRES * 7
     assert all(10 <= row["shows"] <= 15 for row in per_theatre_day)
 
 
@@ -190,7 +202,7 @@ def test_running_twice_without_reset_fails_clearly():
     with pytest.raises(CommandError, match="--reset"):
         run_seed()
     # The failed run created nothing extra.
-    assert City.objects.count() == 5
+    assert City.objects.count() == NUM_CITIES
 
 
 def test_reset_keeps_rows_from_other_sources():
@@ -201,7 +213,7 @@ def test_reset_keeps_rows_from_other_sources():
     run_seed("--reset")
 
     assert City.objects.filter(pk=manual_city.pk).exists()
-    assert City.objects.filter(source="seed").count() == 5
+    assert City.objects.filter(source="seed").count() == NUM_CITIES
 
 
 # --- --reset keeps users' watchlists valid (D08.S1) ----------------------------------------------

@@ -1,5 +1,5 @@
 # Progress
-**Current day:** 9 (complete)   **Last completed step:** D09.S3   **Next step:** D10.S1
+**Current day:** 10 (complete)   **Last completed step:** D10.S3   **Next step:** D11.S1
 
 ---
 
@@ -1884,3 +1884,191 @@ open ones. They are listed here so it's clear these weren't hand-written practic
   - **Update:** `render.yaml` now describes a free Key Value service linked as `REDIS_URL`, and
     `docs/deploy.md` explains how to apply it (Blueprint sync, or by hand).
 - Day 16+ ingestion must call `bump_catalog_version()` after bulk updates (noted in `catalog/cache.py`).
+
+---
+
+## D10.S1 — `alerts` app: `ChangeEvent` and `Notification`  ✅ Done
+**Date:** 2026-12-21
+
+**What was done**
+- New app `alerts`.
+- **`ChangeEvent`:**
+  - `type`, using the same `EventType` list as watchlists;
+  - links to `city` (required), and optionally `movie`, `theatre` and `showtime`;
+  - `old_status` and `new_status` (Showtime statuses, blank when not applicable);
+  - a **unique `event_key`**, and `created_at`;
+  - `describe()` gives a readable line, e.g. "King · PVR Sathyam, Chennai · Thu 24 Dec, 7:05 pm", in Indian time.
+- **`Notification`:** `user`, `subscription`, `event`, `is_read` and `created_at`, newest first by id.
+  - **Unique (subscription, event).**
+  - Index `(user, id DESC)` for the list.
+  - **Partial index** `(user) WHERE NOT is_read` for the unread badge.
+- What happens on delete:
+  - the showtime link is cleared (`SET_NULL`): `seed_data --reset` replaces showtimes, and alerts must survive;
+  - a deleted watchlist's alerts are kept (`SET_NULL`);
+  - city, movie and theatre are `PROTECT`;
+  - a user's notifications are deleted with the user (`CASCADE`).
+- Admin pages for both models: filters, search, `raw_id_fields` for showtimes, users and events.
+
+**Files**
+- `backend/alerts/` — created: `apps.py`, `models.py`, `admin.py`, `migrations/0001_initial.py`,
+  `tests/factories.py`, `tests/test_models.py` (10 tests)
+- `backend/config/settings.py` — `alerts` in `INSTALLED_APPS`
+
+**How to verify**
+- `../.venv/bin/python manage.py sqlmigrate alerts 0001` shows:
+  - `"event_key" varchar(64) NOT NULL UNIQUE`;
+  - `UNIQUE ("subscription_id", "event_id")`;
+  - `CREATE INDEX "notification_user_unread" ... WHERE NOT "is_read"`.
+- `../.venv/bin/pytest alerts -q` gives 10 passed. The whole suite gives 298 passed.
+
+**Concepts to study**
+- Idempotency through unique constraints: a duplicate insert fails (`IntegrityError`), or with
+  `bulk_create(ignore_conflicts=True)` is skipped (`ON CONFLICT DO NOTHING`).
+- Partial indexes (`Index(condition=...)`): index only the rows a hot query needs.
+- Choosing `on_delete` per relation: history (`SET_NULL`), shared data (`PROTECT`), owned data (`CASCADE`).
+
+**Decisions and trade-offs**
+- `SET_NULL` on showtime: after `seed_data --reset`, old alerts lose the exact show time, but keep the movie,
+  theatre and city. Better than losing the alert, or a reset that refuses to run.
+- No denormalised copy of the show time on the event (not in the plan). It can be added if old alerts need it.
+- `created_at` uses `default=timezone.now` instead of `auto_now_add`, so services and tests can set the time.
+  Day 11 needs "watchlists created before the event".
+- Django's automatic single-column FK indexes stay, even where a composite index covers them. Minor extra writes.
+
+---
+
+## D10.S2 — Notification endpoints  ✅ Done
+**Date:** 2026-12-21
+
+**What was done**
+- `NotificationViewSet` (list plus three `@action`s) at `/api/notifications/`, owner-filtered in `get_queryset()`
+  with `select_related` on the event and its city, movie, theatre (and its city) and showtime:
+  - `GET /api/notifications/?unread=true|false&after_id=<id>`: newest first, paginated;
+  - `GET /api/notifications/unread-count/` → `{"unread": n}`;
+  - `POST /api/notifications/{id}/read/` → the notification. Idempotent; someone else's id gives 404;
+  - `POST /api/notifications/read-all/` → `{"marked": n}`, as one `UPDATE`.
+- `NotificationSerializer`: `id`, `is_read`, `created_at`, `subscription`, a ready-made `message`, and the nested
+  `event`:
+  - `type` and `type_label`, `old_status` and `new_status`;
+  - `city`, `movie`, `theatre` and `showtime` summaries (null when not linked).
+- `NotificationFilter`: `unread` is strict `true|false` (made strict in S3), and `after_id` is `id__gt`.
+- API docs: summaries and exact response shapes for the actions. `ENUM_NAME_OVERRIDES` gives the shared choice
+  lists one name each (`ShowtimeStatusEnum`, `EventTypeEnum`).
+
+**Files**
+- `backend/alerts/serializers.py`, `filters.py`, `views.py`, `urls.py` — created
+- `backend/config/urls.py` — mounts `alerts.urls`; `backend/config/settings.py` — `ENUM_NAME_OVERRIDES`
+
+**How to verify**
+- `spectacular --validate --fail-on-warn` is clean, and shows the 4 notification paths.
+- Live with curl, two temporary users and 3 notifications each (since deleted):
+
+  | Step | Result |
+  |---|---|
+  | Logged out | 401 |
+  | `unread-count` | `{"unread":3}` |
+  | List | newest first, with `message` and the nested event |
+  | Read the same one twice | 200, 200 |
+  | `?unread=true` and `?after_id=1` | 2 each |
+  | Other user's id, read | 404 |
+  | `read-all` | `{"marked":2}`, then `{"unread":0}` |
+  | No CSRF token | 403 |
+
+- The list runs a fixed 4 queries (session, user, count, page); `unread-count` runs 3.
+
+**Concepts to study**
+- `@action(detail=True|False)`: extra endpoints on a viewset, routed automatically (`url_path` sets the URL).
+- Idempotent writes: "mark as read" can be retried safely.
+- `queryset.update()`: one SQL `UPDATE`, without loading objects (and without signals).
+- `save(update_fields=[...])` writes only the changed column.
+
+**Decisions and trade-offs**
+- `unread=false` means "only read" (symmetrical), not "all". To get all, leave the parameter out.
+- `read-all` marks everything unread, including alerts that arrived after the user last looked. An `up_to_id`
+  parameter could limit that later.
+- `message` is built on the server, so every client shows the same text. The structured event is there for
+  richer UIs.
+- `?type=` is left for the developer: it's today's Own-it.
+
+---
+
+## D10.S3 — Notifications tests and Day 10 notes  ✅ Done
+**Date:** 2026-12-21
+
+**What was done**
+- `alerts/tests/test_api.py` has 23 tests, every endpoint checked with two users:
+  - **Users only see their own notifications:** the list, `unread-count`, `read` (someone else's gives 404,
+    unchanged) and `read-all` (marks only your own).
+  - 401 on all 4 endpoints when logged out; 403 for a write without CSRF.
+  - `read` returns the notification, and is idempotent. `read-all` returns `{"marked": n}`.
+  - Filters: `unread` true or false, `after_id`, the two combined, and invalid values give 400 field errors.
+  - Response shape, including `new_movie_in_city` with a null theatre and showtime. Alerts survive their showtime
+    and watchlist being deleted.
+  - The list runs the same number of queries for 1 and 10 notifications. There are no create or delete routes,
+    and the API docs list exactly the 4 paths.
+- `alerts/tests/test_admin.py`: the list and change pages of both admins load, with search.
+- **A bug found by the tests and fixed:**
+  - `?unread=maybe` was silently ignored by django-filter's `BooleanFilter`, returning everything;
+  - `unread` is now a `ChoiceFilter` (`true|false`), and an invalid value is a 400.
+- `docs/daily/day-10.md`: summary, list and read walkthroughs, concepts, common mistakes, and a quiz with answers.
+
+**Files**
+- `backend/alerts/tests/test_api.py`, `backend/alerts/tests/test_admin.py` — created
+- `backend/alerts/filters.py` — `unread` made strict
+- `docs/daily/day-10.md` — created
+
+**How to verify**
+- `cd backend && ../.venv/bin/pytest -q` gives **324 passed**. `alerts` is at 100% coverage (98% overall).
+- ruff, `makemigrations --check` and `spectacular --validate --fail-on-warn` are clean. `check --deploy` shows only
+  the 2 known HSTS warnings. `seed_data --reset` still works.
+- Mutation checks:
+  - removing the owner filter from `get_queryset()` makes 3 tests fail;
+  - joining only `event` (not its relations) makes the query-count test fail;
+  - both were restored.
+
+**Concepts to study**
+- Ownership tests need two users with data: one user alone can't show a leak.
+- Strict vs lenient query parameters: silent fallbacks hide client bugs.
+
+**Decisions and trade-offs**
+- Custom actions (`unread_count`, `read_all`) build their own owner-filtered queries without the list filters, so
+  `read-all` always means *all* of yours.
+
+**Suggestions / follow-ups** (not done)
+- Own-it: `?type=` filter (hints in `day-10.md`).
+- Possibly an `up_to_id` on `read-all`, so alerts that arrive while the user reads aren't marked read unseen.
+
+---
+
+## Extra (between D10 and D11) — Ahmedabad and the King 100 poster  ✅ Done
+**Date:** 2026-12-21 (developer's request)
+
+**What was done**
+- **Ahmedabad** added as the 6th city: Hindi and English shows mostly, a ₹10 premium, and 6 real cinemas with
+  OpenStreetMap coordinates:
+  - PVR Acropolis (Thaltej) and PVR Palladium Mall (Thaltej);
+  - Cinepolis Nexus Ahmedabad One (Vastrapur) and INOX Himalaya Mall (Drive-In Road);
+  - PVR Motera, 4D Square Mall (Motera) and PVR Arved Transcube (Ranip).
+
+  Gujarati is the main language, but none of our films are in Gujarati, so nothing is "dubbed" into it.
+- **King 100 poster:** it was the only film without one. TMDB now has it (`7EnXsmIxf4vpyPxJudbviZMq3wL`).
+  - TMDB lists a March 2027 release, while Indian trade press confirms 24 Dec 2026. We keep 24 Dec, noted in the
+    code.
+- Seed tests now take their counts from `CITIES`, so adding a city needs no test edits. New tests: every film has a
+  TMDB poster; Ahmedabad has its 6 mapped cinemas and showtimes.
+- City picker emoji for Ahmedabad (🪁, for Uttarayan). README and deploy docs say 6 cities, 36 cinemas.
+
+**Files**
+- `backend/catalog/management/commands/seed_data.py`, `backend/catalog/tests/test_seed_data.py`,
+  `backend/catalog/tests/test_cache.py`, `frontend/src/pages/CityPicker.jsx`, `README.md`, `docs/deploy.md`
+
+**How to verify**
+- `../.venv/bin/python manage.py seed_data --reset` gives "Seeded 6 cities, 11 movies, 36 theatres and 3154
+  showtimes". Existing ids are unchanged, because ids come from slugs.
+- `../.venv/bin/pytest -q` gives 325 passed.
+- Headless Chrome:
+  - the home page lists Ahmedabad (10 movies, 6 theatres);
+  - `/cities/ahmedabad` shows 10 posters, a map with 6 markers, and no errors;
+  - the King 100 page shows its poster.
+
+**Live site:** after pushing, run `seed_data --reset` against Neon once to add Ahmedabad and the poster there.

@@ -66,6 +66,7 @@ INSTALLED_APPS = [
     "accounts.apps.AccountsConfig",
     "catalog.apps.CatalogConfig",
     "watchlists.apps.WatchlistsConfig",
+    "alerts.apps.AlertsConfig",
 ]
 
 # Use our own User model (accounts/models.py) instead of Django's built-in one.
@@ -356,6 +357,13 @@ SPECTACULAR_SETTINGS = {
         "drf_spectacular.hooks.postprocess_schema_enums",
         "core.schema.add_error_responses",
     ],
+    # One name per list of choices. The same list is used by several fields (old_status and
+    # new_status; a watchlist's event_types and an event's type), and without this the docs would
+    # name it after whichever field it found, differently in different places.
+    "ENUM_NAME_OVERRIDES": {
+        "ShowtimeStatusEnum": "catalog.models.Showtime.Status",
+        "EventTypeEnum": "watchlists.models.EventType",
+    },
 }
 
 

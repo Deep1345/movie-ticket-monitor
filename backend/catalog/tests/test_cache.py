@@ -14,6 +14,7 @@ from django.core.cache import cache
 from django.core.management import call_command
 
 from catalog.cache import VERSION_KEY, bump_catalog_version, catalogue_version
+from catalog.management.commands.seed_data import CITIES
 from catalog.models import Movie
 from catalog.tests.factories import CityFactory, MovieFactory, ShowtimeFactory, TheatreFactory
 
@@ -143,7 +144,7 @@ def test_seed_data_invalidates_the_cache(api_client, django_capture_on_commit_ca
 
     response = api_client.get("/api/cities/")
     assert response["X-Cache"] == "MISS"
-    assert response.json()["count"] == 6  # the seed's 5 cities + the one above
+    assert response.json()["count"] == len(CITIES) + 1  # the seed's cities + the one above
 
 
 # --- The version key -----------------------------------------------------------------------------

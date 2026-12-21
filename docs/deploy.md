@@ -60,7 +60,7 @@ cd backend
 (
   set -a; source ../.env.neon; set +a              # DATABASE_URL now points at Neon, inside the brackets only
   ../.venv/bin/python manage.py migrate            # only needed before the first Render deploy has run
-  ../.venv/bin/python manage.py seed_data          # 5 cities, 30 real cinemas, 11 films, ~2,600 shows
+  ../.venv/bin/python manage.py seed_data          # 6 cities, 36 real cinemas, 11 films, ~3,200 shows
   ../.venv/bin/python manage.py createsuperuser    # for https://<service>.onrender.com/admin/
 )
 ```

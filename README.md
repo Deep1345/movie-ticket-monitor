@@ -49,7 +49,7 @@ psql postgres -c "CREATE DATABASE movie_monitor OWNER movie_user;"
 # 4. Tables, demo data, an admin account
 cd backend
 ../.venv/bin/python manage.py migrate
-../.venv/bin/python manage.py seed_data          # 5 cities, 30 real cinemas, 11 films, ~2,600 showtimes
+../.venv/bin/python manage.py seed_data          # 6 cities, 36 real cinemas, 11 films, ~3,200 showtimes
 ../.venv/bin/python manage.py createsuperuser
 
 # 5. Frontend packages

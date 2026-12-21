@@ -122,7 +122,16 @@ FILMS = [
         3,
         poster="amNYQ0qy5NNn29ZRXdy9RdwIp1G",
     ),
-    Film("King 100", "Telugu", "UA", 155, date(2026, 12, 24), 4),
+    # TMDB lists March 2027 for King 100; Indian trade press (Dec 2026) confirms 24 December.
+    Film(
+        "King 100",
+        "Telugu",
+        "UA",
+        155,
+        date(2026, 12, 24),
+        4,
+        poster="7EnXsmIxf4vpyPxJudbviZMq3wL",
+    ),
     Film(
         "Athimanoharam",
         "Malayalam",
@@ -246,6 +255,22 @@ CITIES = [
             ("Cinepolis Lulu Mall", "Kukatpally", 17.49010, 78.39286),
         ],
     ),
+    CityInfo(
+        "Ahmedabad",
+        "ahmedabad",
+        # Gujarati isn't among our films' languages, so no show is "dubbed into" it (see below).
+        "Gujarati",
+        {"Hindi": 5, "English": 3, "Telugu": 1, "Tamil": 0.5, "Malayalam": 0.5},
+        10,
+        [
+            ("PVR Acropolis", "Thaltej", 23.04895, 72.51599),
+            ("PVR Palladium Mall", "Thaltej", 23.05812, 72.52088),
+            ("Cinepolis Nexus Ahmedabad One", "Vastrapur", 23.03982, 72.53198),
+            ("INOX Himalaya Mall", "Drive-In Road", 23.04681, 72.53096),
+            ("PVR Motera, 4D Square Mall", "Motera", 23.10299, 72.59579),
+            ("PVR Arved Transcube", "Ranip", 23.06796, 72.57606),
+        ],
+    ),
 ]
 
 
@@ -363,7 +388,7 @@ class Command(BaseCommand):
                 ) from error
 
     def save_cities(self):
-        """Create or update the five cities."""
+        """Create or update the seed cities (CITIES)."""
         cities = [
             City(source=SOURCE, external_id=f"city-{info.slug}", name=info.name, slug=info.slug)
             for info in CITIES

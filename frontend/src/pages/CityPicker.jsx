@@ -6,7 +6,7 @@ import { Empty, ErrorMessage, RowsSkeleton } from "../components/Status.jsx";
 import { useApi } from "../useApi.js";
 
 // Decoration only: a landmark emoji per known city, a film reel for any other.
-const CITY_EMOJI = { bengaluru: "🌳", mumbai: "🌊", delhi: "🕌", chennai: "🛕", hyderabad: "🏰" };
+const CITY_EMOJI = { bengaluru: "🌳", mumbai: "🌊", delhi: "🕌", chennai: "🛕", hyderabad: "🏰", ahmedabad: "🪁" };
 
 // "1 movie", "12 movies".
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
