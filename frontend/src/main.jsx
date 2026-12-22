@@ -5,6 +5,7 @@ import { BrowserRouter, Route, Routes } from "react-router";
 import { AuthProvider, RequireAuth } from "./auth.jsx";
 import Layout from "./components/Layout.jsx";
 import AccountPage from "./pages/AccountPage.jsx";
+import AlertsPage from "./pages/AlertsPage.jsx";
 import CityMovies from "./pages/CityMovies.jsx";
 import CityPicker from "./pages/CityPicker.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
@@ -40,6 +41,14 @@ createRoot(document.getElementById("root")).render(
               element={
                 <RequireAuth>
                   <WatchlistsPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="alerts"
+              element={
+                <RequireAuth>
+                  <AlertsPage />
                 </RequireAuth>
               }
             />

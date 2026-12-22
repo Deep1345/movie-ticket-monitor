@@ -2,7 +2,8 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { useAuth } from "../auth.jsx";
 import { useTheme } from "../theme.js";
-import { LogOutIcon, MoonIcon, SunIcon, TicketIcon } from "./Icons.jsx";
+import { useUnread, UnreadProvider } from "../unread.jsx";
+import { BellIcon, LogOutIcon, MoonIcon, SunIcon, TicketIcon } from "./Icons.jsx";
 
 function ThemeToggle() {
   const { theme, toggle } = useTheme();
@@ -11,6 +12,18 @@ function ThemeToggle() {
     <button type="button" className="icon-button" onClick={toggle} aria-label={`Switch to ${next} theme`} title={`Switch to ${next} theme`}>
       {theme === "dark" ? <SunIcon /> : <MoonIcon />}
     </button>
+  );
+}
+
+// The bell in the header: links to the Alerts page, with the number of unread alerts on it.
+function AlertsBell() {
+  const { count } = useUnread();
+  const label = count ? `Alerts, ${count} unread` : "Alerts";
+  return (
+    <NavLink to="/alerts" className="icon-button bell" aria-label={label} title={label}>
+      <BellIcon />
+      {count > 0 && <span className="badge">{count > 99 ? "99+" : count}</span>}
+    </NavLink>
   );
 }
 
@@ -42,6 +55,7 @@ function UserMenu() {
 
   return (
     <div className="user-menu">
+      <AlertsBell />
       <NavLink to="/account" className="user-chip">
         <span className="avatar">{(user.first_name || user.username).slice(0, 1).toUpperCase()}</span>
         <span className="user-name">{user.first_name || user.username}</span>
@@ -57,7 +71,7 @@ export default function Layout() {
   const location = useLocation();
   const { user } = useAuth();
   return (
-    <>
+    <UnreadProvider>
       <header className="site-header">
         <div className="header-inner">
           <Link to="/" className="brand">
@@ -91,6 +105,6 @@ export default function Layout() {
           <span className="muted">Showtimes and seat availability across India</span>
         </div>
       </footer>
-    </>
+    </UnreadProvider>
   );
 }

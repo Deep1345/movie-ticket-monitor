@@ -278,13 +278,27 @@ def record_change(data, *, now=None):
             telegram_users |= delivery.queue_deliveries(event)
         delivery.send_pending_after_commit(telegram_users)
 
+    # The message is for people; the extra fields are for log tools (JSON in production), so
+    # you can search e.g. for one event_key and find the request or command that created it.
+    # str(): a new event's type is an EventType member; logs want the plain "sold_out".
+    event_types = [str(event.type) for event in result.events]
     logger.info(
         "record_change %s:%s created=%s events=%s notifications=%s",
         data.source,
         data.external_id,
         created,
-        [event.event_key[:12] for event in result.events],
+        event_types,
         result.notifications,
+        extra={
+            "showtime_id": showtime.id,
+            "new_showtime": created,
+            "old_status": old.status if old else None,
+            "new_status": showtime.status,
+            "event_ids": [event.id for event in result.events],
+            "event_types": event_types,
+            "event_keys": [event.event_key for event in result.events],
+            "notifications": result.notifications,
+        },
     )
     return result
 

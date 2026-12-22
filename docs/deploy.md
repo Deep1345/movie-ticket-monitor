@@ -153,6 +153,18 @@ Optional. Without it the site works the same, and the Account page says Telegram
   created. Alerts held back by the "one message every 2 minutes" rule wait until that user's next alert, or until
   someone runs `manage.py send_telegram`.
 
+## Health check and logs (added on Day 13)
+
+- **`/api/health/`** answers 200 when PostgreSQL (and Redis, if configured) respond, else 503. `render.yaml` uses
+  it as Render's `healthCheckPath`. Render won't switch traffic to a deploy that can't reach the database.
+  - Without Redis on Render, the check shows `"redis": {"status": "skipped"}`, which is fine.
+  - If you created the service by hand (not from the blueprint), set it yourself: Render → the service →
+    Settings → Health Check Path → `/api/health/`.
+- **Logs are JSON in production**, one object per line, each with a `request_id`. Every response carries the same
+  id in its `X-Request-ID` header.
+  - To follow one request: copy the header from the browser (DevTools → Network → the request → Response
+    headers), then search the Render logs for it.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |

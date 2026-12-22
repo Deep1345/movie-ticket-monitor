@@ -8,3 +8,9 @@ class CoreConfig(AppConfig):
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "core"
+
+    def ready(self):
+        """Runs once at startup: tag every log record with the current request id."""
+        from core.logging import install_record_factory
+
+        install_record_factory()

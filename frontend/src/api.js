@@ -36,7 +36,8 @@ export async function apiGetAll(path) {
   return rows;
 }
 
-function toRelative(url) {
+// "http://host/api/x/?page=2" -> "/api/x/?page=2", so requests always go through our own origin.
+export function toRelative(url) {
   const parsed = new URL(url, window.location.origin);
   return parsed.pathname + parsed.search;
 }

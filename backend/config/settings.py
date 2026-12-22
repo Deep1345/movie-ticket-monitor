@@ -73,6 +73,8 @@ INSTALLED_APPS = [
 AUTH_USER_MODEL = "accounts.User"
 
 MIDDLEWARE = [
+    # First, so it wraps everything: gives each request an id for the logs (core/middleware.py).
+    "core.middleware.RequestIDMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # Serves static files (admin CSS, the built React app) straight from Django in production,
     # without a separate web server. Must come right after SecurityMiddleware.
@@ -87,8 +89,9 @@ MIDDLEWARE = [
 
 if DEBUG:
     # Development only: count and time the SQL queries of every request (see core/middleware.py).
-    # It goes first in the list so it wraps everything else, including session and user lookups.
-    MIDDLEWARE.insert(0, "core.middleware.QueryCountMiddleware")
+    # Right after RequestIDMiddleware, so it wraps everything else, including session and user
+    # lookups, and its count is ready for the request id middleware's summary line.
+    MIDDLEWARE.insert(1, "core.middleware.QueryCountMiddleware")
 
 ROOT_URLCONF = "config.urls"
 
@@ -390,19 +393,35 @@ SPECTACULAR_SETTINGS = {
 # (Django only emits these records when DEBUG is True.)
 LOG_SQL = env.bool("LOG_SQL", default=False)
 
+# "json": one JSON object per line, for log tools (the default in production).
+# "text": readable lines for the terminal (the default while developing).
+LOG_FORMAT = env("LOG_FORMAT", default="text" if DEBUG else "json")
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,  # keep Django's own loggers working
     "formatters": {
-        "simple": {"format": "{levelname} {name}: {message}", "style": "{"},
+        "json": {"()": "core.logging.JSONFormatter"},
+        "text": {
+            "()": "core.logging.TextFormatter",
+            "format": "{levelname} {name} [{request_id}] {message}",
+            "style": "{",
+        },
     },
     "handlers": {
-        "console": {"class": "logging.StreamHandler", "formatter": "simple"},
+        "console": {"class": "logging.StreamHandler", "formatter": LOG_FORMAT},
     },
+    # Everything not listed below (our apps: alerts, catalog, ...) goes here, from INFO up.
+    "root": {"handlers": ["console"], "level": "INFO"},
     "loggers": {
+        # Django's own messages (e.g. "Not Found: /x" warnings), through our handler only, so
+        # they're JSON too and not printed twice.
+        "django": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        # One line per request: method, path, status, time, request id (core/middleware.py).
+        "core.requests": {"handlers": ["console"], "level": "INFO", "propagate": False},
         # Unexpected API errors, with their traceback (core/exceptions.py).
         "core.exceptions": {"handlers": ["console"], "level": "ERROR", "propagate": False},
-        # One line per request with its query count (core/middleware.py).
+        # "Possible N+1" warnings (core/middleware.py, development only).
         "core.queries": {"handlers": ["console"], "level": "INFO", "propagate": False},
         # "Redis unavailable" warnings from core/cache.py.
         "core.cache": {"handlers": ["console"], "level": "WARNING", "propagate": False},

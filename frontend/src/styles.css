@@ -798,3 +798,70 @@ a.venue-name:hover { color: var(--accent); text-decoration: none; }
 .settings-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
 .pill-success { color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, var(--border)); background: color-mix(in srgb, var(--green) 8%, var(--surface)); }
 .watchlist-telegram { margin-top: 0.6rem; color: var(--muted); }
+
+/* ============================================================================================
+   Alerts: header bell with unread badge, and the /alerts page
+   ============================================================================================ */
+.bell { position: relative; }
+.bell.active { color: var(--text); background: var(--surface-2); }
+.badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 650;
+  line-height: 18px;
+  text-align: center;
+  color: var(--accent-text);
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--header-bg);
+}
+.tabs { display: flex; gap: 0.25rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border); }
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.55rem 0.8rem;
+  margin-bottom: -1px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 550;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--text); border-bottom-color: var(--accent); }
+.alert-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.alert-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+  padding: 0.9rem 1rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.alert-item.unread { border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); background: color-mix(in srgb, var(--accent) 4%, var(--surface)); }
+.alert-marker { width: 8px; height: 8px; margin-top: 0.45rem; border-radius: 50%; flex-shrink: 0; background: var(--border-strong); }
+.alert-item.unread .alert-marker { background: var(--accent); }
+.alert-body { flex: 1; min-width: 0; }
+.alert-top { display: flex; align-items: baseline; gap: 0.6rem; }
+.alert-type { font-weight: 600; }
+.alert-item:not(.unread) .alert-type { font-weight: 500; color: var(--text-soft); }
+.alert-message { margin: 0.15rem 0 0; color: var(--text-soft); font-size: 0.9rem; }
+.alert-meta { display: flex; gap: 0.75rem; margin-top: 0.2rem; }
+.alert-meta:empty { display: none; }
+.alert-actions { display: flex; gap: 0.4rem; flex-shrink: 0; }
+.load-more { display: flex; justify-content: center; margin-top: 1rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 600px) {
+  .alert-item { flex-wrap: wrap; }
+  .alert-actions { width: 100%; padding-left: 1.4rem; }
+}

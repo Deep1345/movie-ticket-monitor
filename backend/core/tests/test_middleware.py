@@ -1,4 +1,4 @@
-"""Tests for QueryCountMiddleware (core/middleware.py)."""
+"""Tests for QueryCountMiddleware (core/middleware.py). RequestIDMiddleware: test_logging.py."""
 
 import logging
 
@@ -32,16 +32,17 @@ def test_counts_queries_and_adds_a_header():
     assert response["X-Query-Count"] == "3"
 
 
-def test_logs_one_line_per_request(caplog):
-    """caplog is a pytest fixture that captures log records during the test."""
+def test_hands_the_count_to_the_request_summary_line_without_logging_itself(caplog):
+    """Since Day 13, the one line per request comes from RequestIDMiddleware, which reads
+    request.query_count. A normal request makes QueryCountMiddleware log nothing itself."""
     middleware = QueryCountMiddleware(view_running(2))
+    request = RequestFactory().get("/api/movies/?city=pune")
 
     with caplog.at_level(logging.INFO, logger="core.queries"):
-        middleware(RequestFactory().get("/api/movies/?city=pune"))
+        middleware(request)
 
-    [record] = caplog.records
-    assert record.levelno == logging.INFO
-    assert record.getMessage().startswith("GET /api/movies/?city=pune 200 | 2 queries in ")
+    assert request.query_count == 2
+    assert caplog.records == []
 
 
 def test_warns_about_possible_n_plus_one(caplog):

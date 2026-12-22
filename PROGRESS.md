@@ -1,5 +1,5 @@
 # Progress
-**Current day:** 12 (complete)   **Last completed step:** D12.S3   **Next step:** D13.S1
+**Current day:** 13 (complete)   **Last completed step:** D13.S3   **Next step:** D14.S1
 
 ---
 
@@ -2430,3 +2430,106 @@ no theatre, format or dates. A test now pins this down.
 - `docs/daily/day-12.md` written, with isolation levels and row locks in PostgreSQL.
 
 **Own it (yours):** write one test completely by hand.
+
+---
+
+## D13.S1 — [UI] Alerts page and unread badge  ✅ Done
+**Built:**
+- `/alerts`, login required:
+  - All / Unread tabs, newest first;
+  - unread alerts are highlighted;
+  - "Mark as read" per alert (also when following "See shows"), and "Mark all as read";
+  - "Load older alerts" (duplicates are skipped);
+  - the list reloads when new alerts arrive.
+- A bell in the header with an unread badge.
+  - `UnreadProvider` polls `unread-count` every 15 s, only while signed in and only while the tab is visible.
+  - It's shared with the page, so the badge updates instantly.
+
+**Files:** `frontend/src/unread.jsx`, `pages/AlertsPage.jsx`, `components/Layout.jsx`, `main.jsx`, `format.js`
+(`timeAgo`), `api.js` (`toRelative` exported), `Icons.jsx` (`CheckIcon`), `styles.css`.
+**Run:** `npm run dev` → http://localhost:5173/alerts.
+**Checked in Chrome:**
+- with 3 alerts from `simulate_change`, the badge showed 3;
+- marking one read took it to 2, and the Unread tab listed 2;
+- "Mark all" showed "You're all caught up";
+- a new alert created while the page was open appeared within one poll (badge 1, 1 request in 17 s);
+- light and dark themes, and no console errors.
+
+---
+
+## D13.S2 — Structured logging with request ids  ✅ Done
+**Date:** 2026-12-22
+
+**Plan**
+- A request id per request, in a ContextVar, stamped on every log record.
+- A JSON formatter, with no new dependency.
+- One summary line per request.
+- Structured `record_change` fields.
+
+**What was done**
+- **`core/logging.py`:**
+  - a `ContextVar` request id, `bind_request_id()` and `new_request_id()`;
+  - a log-record factory (installed in `CoreConfig.ready()`) that stamps `request_id` on **every** record;
+  - `JSONFormatter`: time (UTC), level, logger, message, request_id, any `extra` fields, and the exception
+    traceback;
+  - `TextFormatter` for local use.
+- **`RequestIDMiddleware`**, first in `MIDDLEWARE`:
+  - it reuses a valid incoming `X-Request-ID` (8–64 of `A-Za-z0-9._-`) or makes a new 16-character one, so
+    nothing can inject fake log lines;
+  - it returns the id in the `X-Request-ID` header;
+  - it logs one line per request to `core.requests` (method, path, status, duration_ms, and queries in
+    development), at INFO, WARNING for 4xx or ERROR for 5xx.
+- `QueryCountMiddleware` now hands its count to that line, instead of logging its own. The N+1 warning stays.
+- **Settings:**
+  - `LOG_FORMAT` is `json` by default in production and `text` with DEBUG;
+  - a root logger at INFO. **This fixes a gap:** `alerts.*` INFO lines, including every `record_change`, had no
+    handler and were silently dropped;
+  - `django` goes through our handler only, so nothing is printed twice.
+- **`record_change`** logs `showtime_id`, `new_showtime`, `old_status` and `new_status`, plus `event_ids`,
+  `event_types`, `event_keys` and `notifications`, as fields.
+- **`simulate_change`** runs under its own `cmd-…` id, and prints `Log id: …`.
+
+**Problems met**
+- `extra={"created": …}` crashed. `created` is a built-in LogRecord attribute (the timestamp), so the field is
+  now `new_showtime`.
+- New events' types printed as `EventType.SOLD_OUT`, so they are now converted to plain `"sold_out"`.
+
+**Files**
+- `backend/core/logging.py` (new), `core/middleware.py`, `core/apps.py`, `config/settings.py`,
+  `alerts/services.py`, `alerts/management/commands/simulate_change.py`, `.env.example`
+- **Tests:** `core/tests/test_logging.py` (21). `core/tests/test_middleware.py` was updated (the query line moved).
+
+**How to verify**
+- `curl -H "X-Request-ID: demo-trace-0001" localhost:8000/api/movies/?city=mumbai` returns the same header, and
+  the JSON log has `"request_id": "demo-trace-0001"` on its line.
+- `simulate_change` printed `Log id: cmd-e7b38de2bc1b4a39`, and the `record_change` JSON line carried that id with
+  its event keys.
+
+---
+
+## D13.S3 — `/api/health/`  ✅ Done
+**Date:** 2026-12-22
+
+**What was done**
+- `core/health.py`, `GET /api/health/`:
+  - PostgreSQL `SELECT 1`, and Redis `PING` (only if the cache is Redis, otherwise `"skipped"`), each timed;
+  - 200 `{"status": "ok", ...}` or 503 `{"status": "unhealthy", ...}`;
+  - only the error *type* in the response, with full details in the logs;
+  - `Cache-Control: no-store`, and no authentication, throttle or session queries (exactly 1 query).
+- `render.yaml`: `healthCheckPath: /api/health/`. `docs/deploy.md` has a section on health and logs.
+
+**Problems met**
+- The live check showed `redis: skipped` while Redis was running. `django.core.cache.cache` is a proxy, so
+  `isinstance(..., RedisCache)` was always false. It now uses `caches["default"]`.
+- A regression test was added, and bringing the old line back makes it fail.
+
+**How to verify**
+- `../.venv/bin/pytest -q` gives **468 passed**. `core/tests/test_health.py` has 8 tests: ok, Redis ok, Redis
+  down (503, host name hidden but logged), database down (503), no login or throttle, 1 query, Redis detection.
+- ruff, `makemigrations --check`, `spectacular --validate --fail-on-warn` and `npm run build` are clean.
+  `check --deploy` shows the same 5 local warnings as before today.
+- **Live, against local Redis:** up gives 200 (redis 6 ms); `brew services stop redis` gives **503**
+  `ConnectionError`, while `/api/cities/` still answered 200; restarted gives 200. Redis is running again.
+- Test data was cleaned up. The 3 changed seed shows were put back to their status before the first event.
+
+**Own it (yours):** follow one `simulate_change` through the logs by its request or event id.

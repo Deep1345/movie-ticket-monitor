@@ -25,6 +25,7 @@ from django.utils import timezone
 
 from alerts.services import ShowtimeData, record_change
 from catalog.models import City, Movie, Showtime, Theatre
+from core.logging import bind_request_id, new_request_id
 
 Status = Showtime.Status
 
@@ -85,8 +86,12 @@ class Command(BaseCommand):
             showtime = self.pick_showtime(rng, city, change["pick_from"], options["showtime"])
             label, data = change["label"], self.changed(rng, showtime, options["type"])
 
-        result = record_change(data)
+        # Like a web request, the command gets its own id, stamped on every log line it causes.
+        # Search the logs for it to follow this change (core/logging.py).
+        with bind_request_id(new_request_id("cmd")) as log_id:
+            result = record_change(data)
         self.report(label, result)
+        self.stdout.write(f"Log id: {log_id}")
 
     # --- Building the new state -------------------------------------------------------------------
 

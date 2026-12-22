@@ -67,3 +67,15 @@ export const EVENT_TYPES = [
   { value: "cancelled", label: "Cancelled" },
 ];
 export const eventTypeLabel = (value) => EVENT_TYPES.find((e) => e.value === value)?.label ?? value;
+
+// "just now", "5 min ago", "3 hr ago", "2 days ago"; older than a week: "21 Dec".
+const relative = new Intl.RelativeTimeFormat("en", { numeric: "auto", style: "short" });
+export function timeAgo(iso) {
+  const seconds = Math.round((new Date(iso).getTime() - Date.now()) / 1000);
+  const abs = Math.abs(seconds);
+  if (abs < 45) return "just now";
+  if (abs < 3600) return relative.format(Math.round(seconds / 60), "minute");
+  if (abs < 86400) return relative.format(Math.round(seconds / 3600), "hour");
+  if (abs < 7 * 86400) return relative.format(Math.round(seconds / 86400), "day");
+  return dayFormat.format(new Date(iso));
+}

@@ -1,18 +1,19 @@
-"""Development helper: count and time the SQL queries of every request.
+"""Middleware that wraps every request.
 
-For each request it logs one line, for example:
+RequestIDMiddleware (always on, Day 13)
+    Gives each request an id, returns it in the X-Request-ID response header, tags every log
+    line written during the request with it (core/logging.py), and logs one summary line:
 
-    GET /api/showtimes/?city=delhi 200 | 2 queries in 3.1 ms
+        INFO core.requests [3f9c0a7e5b2d4c18] GET /api/movies/ 200 in 4.2 ms (2 queries)
 
-and adds the same count to the response as an `X-Query-Count` header, so you can also see it
-in the browser's DevTools (Network tab -> a request -> Headers).
+    When a user reports a problem, the id in their browser (DevTools -> Network -> the request
+    -> Response headers) finds every log line of that request.
 
-If a single request runs more than SUSPICIOUS_QUERY_COUNT queries, the line is logged as a
-WARNING with a hint, because that is the classic sign of the "N+1 queries" problem: one query
-for a list, then one more query per row.
-
-settings.py only installs this middleware when DEBUG is True. It is a learning and debugging
-aid, not something to run in production.
+QueryCountMiddleware (development only, Day 5)
+    Counts and times the SQL queries of every request, adds an X-Query-Count header (see it in
+    DevTools), and hands the numbers to the summary line above. If one request runs more than
+    SUSPICIOUS_QUERY_COUNT queries, it also logs a WARNING: the classic sign of the "N+1
+    queries" problem (one query for a list, then one more per row).
 """
 
 import logging
@@ -20,7 +21,57 @@ import time
 
 from django.db import connection
 
+from core.logging import VALID_REQUEST_ID, bind_request_id, new_request_id
+
 logger = logging.getLogger("core.queries")
+request_logger = logging.getLogger("core.requests")
+
+
+class RequestIDMiddleware:
+    """Request id and one summary log line per request. First in MIDDLEWARE, so it wraps all."""
+
+    HEADER = "X-Request-ID"
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        # Reuse an id given by whoever called us (a proxy, or another of our services) so one
+        # id follows the request across systems; otherwise make one. Never trust it blindly.
+        incoming = request.headers.get(self.HEADER, "")
+        request_id = incoming if VALID_REQUEST_ID.match(incoming) else new_request_id()
+        request.request_id = request_id
+
+        start = time.perf_counter()
+        with bind_request_id(request_id):
+            response = self.get_response(request)
+            duration_ms = (time.perf_counter() - start) * 1000
+            self.log(request, response, duration_ms)
+        response[self.HEADER] = request_id
+        return response
+
+    def log(self, request, response, duration_ms):
+        queries = getattr(request, "query_count", None)
+        extra = {
+            "method": request.method,
+            "path": request.get_full_path(),
+            "status": response.status_code,
+            "duration_ms": round(duration_ms, 1),
+        }
+        message = "%s %s %s in %.1f ms"
+        args = [request.method, extra["path"], response.status_code, duration_ms]
+        if queries is not None:  # only in development, from QueryCountMiddleware
+            extra["queries"] = queries
+            message += " (%d queries)"
+            args.append(queries)
+        # 5xx are our bugs: ERROR. 4xx are the client's mistakes: worth a WARNING. Else INFO.
+        level = (
+            logging.ERROR
+            if response.status_code >= 500
+            else (logging.WARNING if response.status_code >= 400 else logging.INFO)
+        )
+        request_logger.log(level, message, *args, extra=extra)
+
 
 SUSPICIOUS_QUERY_COUNT = 10
 
@@ -64,17 +115,17 @@ class QueryCountMiddleware:
             response = self.get_response(request)
 
         response["X-Query-Count"] = str(counter.count)
+        # Read by RequestIDMiddleware for its one summary line per request.
+        request.query_count = counter.count
 
-        message = "%s %s %s | %d queries in %.1f ms"
-        args = (
-            request.method,
-            request.get_full_path(),
-            response.status_code,
-            counter.count,
-            counter.duration * 1000,
-        )
         if counter.count > SUSPICIOUS_QUERY_COUNT:
-            logger.warning(message + " | possible N+1: look for a missing select_related", *args)
-        else:
-            logger.info(message, *args)
+            logger.warning(
+                "%s %s %s | %d queries in %.1f ms | possible N+1: look for a missing "
+                "select_related",
+                request.method,
+                request.get_full_path(),
+                response.status_code,
+                counter.count,
+                counter.duration * 1000,
+            )
         return response

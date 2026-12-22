@@ -95,3 +95,8 @@ export const SendIcon = (p) => (
     <path d="M22 2 11 13" />
   </Icon>
 );
+export const CheckIcon = (p) => (
+  <Icon {...p}>
+    <path d="M20 6 9 17l-5-5" />
+  </Icon>
+);
