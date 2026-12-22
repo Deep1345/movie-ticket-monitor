@@ -30,6 +30,16 @@ services:
           type: keyvalue
           name: movie-ticket-monitor-cache
           property: connectionString
+      # Telegram alerts (Day 11b). Secrets: typed into the Render dashboard, never committed.
+      # Leave them empty and Telegram is simply off. See docs/deploy.md, "Telegram on Render".
+      - key: TELEGRAM_BOT_TOKEN
+        sync: false
+      - key: TELEGRAM_BOT_USERNAME
+        sync: false
+      - key: TELEGRAM_WEBHOOK_SECRET
+        sync: false
+      - key: SITE_URL
+        value: https://movie-ticket-monitor.onrender.com
 
   # Render "Key Value" = a Redis-compatible server. Free plan: small, and emptied on restart,
   # which is fine because it only holds the cache and throttle counters (both rebuild themselves).

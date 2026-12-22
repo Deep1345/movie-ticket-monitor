@@ -119,6 +119,7 @@ def test_create_belongs_to_the_logged_in_user(as_asha, asha, chennai):
         "date_to": "2026-12-26",
         "event_types": ["seats_available", "sold_out"],
         "is_active": True,
+        "telegram": True,  # on by default (Day 11b)
         "created_at": body["created_at"],
     }
     assert Subscription.objects.get(pk=body["id"]).user == asha
@@ -357,3 +358,18 @@ def test_other_users_watchlists_do_not_count(client_for, ravi, chennai):
     response = client_for(ravi).post(URL, {"city": chennai.id}, format="json")
 
     assert response.status_code == 201
+
+
+@pytest.mark.django_db
+def test_telegram_can_be_switched_off_per_watchlist(api_client):
+    """Day 11b: each watchlist says whether its alerts also go to Telegram (on by default)."""
+    user = UserFactory()
+    watchlist = SubscriptionFactory(user=user)
+    api_client.force_authenticate(user)
+    url = f"/api/watchlists/{watchlist.id}/"
+
+    assert api_client.get(url).data["telegram"] is True
+    response = api_client.patch(url, {"telegram": False}, format="json")
+    assert response.status_code == 200
+    watchlist.refresh_from_db()
+    assert watchlist.telegram is False

@@ -767,3 +767,34 @@ a.venue-name:hover { color: var(--accent); text-decoration: none; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* ============================================================================================
+   Account settings cards (Telegram alerts)
+   ============================================================================================ */
+.settings-card {
+  display: flex;
+  gap: 1rem;
+  margin-top: 1rem;
+  padding: 1.5rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.settings-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: var(--radius);
+  color: var(--text-soft);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.settings-body { flex: 1; min-width: 0; }
+.settings-body p { margin: 0.2rem 0 0; max-width: 70ch; }
+.settings-title { display: flex; align-items: center; gap: 0.5rem; }
+.settings-title h3 { margin: 0; }
+.settings-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1rem; }
+.pill-success { color: var(--green); border-color: color-mix(in srgb, var(--green) 35%, var(--border)); background: color-mix(in srgb, var(--green) 8%, var(--surface)); }
+.watchlist-telegram { margin-top: 0.6rem; color: var(--muted); }

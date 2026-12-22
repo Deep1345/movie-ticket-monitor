@@ -1,8 +1,10 @@
 # Alerts design: from a change to the user's phone
 
 **Status:** agreed design (2026-12-21).
-- **Built:** the tables marked ✅ (Day 8: watchlists; Day 10: events and notifications).
-- **Still to build:** matching (Day 11) and Telegram (Day 11b).
+- **Built:** all of it.
+  - The tables: Day 8 (watchlists), Day 10 (events and notifications), Day 11b (Telegram).
+  - Steps ①–③ in `backend/alerts/services.py` (Day 11), and steps ④–⑤ in `backend/alerts/delivery.py`
+    (Day 11b).
 
 ## The rule
 
@@ -29,7 +31,7 @@ notification is only ever created for a matching watchlist.
  ③ Notification  ✅       one row per matching watchlist (unique watchlist + event)
         │                  this is what the in-app alert list shows (Day 13)
         ▼
- ④ Delivery  (Day 11b)    one row per notification per extra channel: here "telegram"
+ ④ Delivery  ✅           one row per notification per extra channel: here "telegram"
         │                  only if the user linked Telegram AND that watchlist has Telegram on
         ▼
  ⑤ Telegram Bot API       the message arrives on the user's phone

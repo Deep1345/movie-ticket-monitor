@@ -65,6 +65,9 @@ class Subscription(models.Model):
     )
     # Paused watchlists stay saved but produce no alerts.
     is_active = models.BooleanField(default=True)
+    # Also send this watchlist's alerts to Telegram (Day 11b). Only has an effect once the user
+    # has linked Telegram; the in-app alert is created either way.
+    telegram = models.BooleanField(default=True)
     # auto_now_add: set once, when the row is created. Day 11 uses it so a watchlist only gets
     # alerts about changes that happen *after* it was created.
     created_at = models.DateTimeField(auto_now_add=True)
@@ -86,3 +89,29 @@ class Subscription(models.Model):
     def __str__(self):
         target = self.movie.title if self.movie_id else "any movie"
         return f"{self.user} · {target} in {self.city}"
+
+    def summary(self):
+        """The watchlist in plain words, e.g. "King in Chennai · PVR Sathyam · IMAX 2D".
+
+        Used in Telegram messages, so people can see *which* watchlist an alert came from.
+        The caller should load city, movie and theatre with select_related.
+        """
+        parts = [f"{self.movie.title if self.movie_id else 'Any movie'} in {self.city.name}"]
+        if self.theatre_id:
+            parts.append(self.theatre.name)
+        if self.format:
+            parts.append(self.get_format_display())
+        if self.date_from or self.date_to:
+            parts.append(_date_range(self.date_from, self.date_to))
+        return " · ".join(parts)
+
+
+def _date_range(date_from, date_to):
+    """ "24–26 Dec", "from 24 Dec" or "until 26 Dec"."""
+
+    def short(day):
+        return f"{day.day} {day:%b}"
+
+    if date_from and date_to:
+        return short(date_from) if date_from == date_to else f"{short(date_from)}–{short(date_to)}"
+    return f"from {short(date_from)}" if date_from else f"until {short(date_to)}"

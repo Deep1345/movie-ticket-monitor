@@ -117,6 +117,42 @@ curl -sI https://movie-ticket-monitor.onrender.com/api/cities/ | grep -i x-cache
 The second request is HIT whichever worker answers it, because both share Redis. If Redis is ever down, the site
 keeps working without a cache and logs "Redis unavailable" (`core/cache.py`).
 
+## Telegram on Render (added on Day 11b)
+
+Optional. Without it the site works the same, and the Account page says Telegram isn't available.
+
+1. **Create the bot** in Telegram with @BotFather (steps in `docs/daily/day-11b.md`). You get a token
+   like `123456789:AA…` and a username like `TicketMonitorAlertsBot`.
+2. **Render → the web service → Environment.** Add the variables below, then **Save, rebuild and deploy**.
+
+   | Key | Value |
+   |---|---|
+   | `TELEGRAM_BOT_TOKEN` | the token from @BotFather (secret) |
+   | `TELEGRAM_BOT_USERNAME` | the bot's username, without `@` |
+   | `TELEGRAM_WEBHOOK_SECRET` | a long random string (secret): `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
+   | `SITE_URL` | `https://movie-ticket-monitor.onrender.com` |
+
+3. **Tell Telegram where to send updates**, once. Run this from your laptop, with the same token and secret loaded
+   in a subshell so they don't stay in your terminal:
+
+   ```bash
+   cd backend
+   (export TELEGRAM_BOT_TOKEN='<token>' TELEGRAM_WEBHOOK_SECRET='<same secret as on Render>'; \
+    ../.venv/bin/python manage.py telegram_webhook \
+      --url https://movie-ticket-monitor.onrender.com/api/telegram/webhook/)
+   ../.venv/bin/python manage.py telegram_webhook --info   # with the token loaded the same way
+   ```
+
+4. **Try it.** Log in on the live site → Account → **Connect Telegram** → **Open Telegram** → press **Start**. The
+   card switches to "Connected".
+
+**Free-plan limits:**
+- Render's free service sleeps after 15 minutes. Telegram retries webhook calls for a while, so pressing Start on
+  a sleeping site still works, just slowly.
+- There is no background worker yet (Celery comes on Day 19). An alert is sent to Telegram as soon as it's
+  created. Alerts held back by the "one message every 2 minutes" rule wait until that user's next alert, or until
+  someone runs `manage.py send_telegram`.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |

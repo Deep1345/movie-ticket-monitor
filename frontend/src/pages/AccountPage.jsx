@@ -2,8 +2,9 @@ import { Link } from "react-router";
 
 import { useAuth } from "../auth.jsx";
 import { TicketIcon } from "../components/Icons.jsx";
+import TelegramCard from "../components/TelegramCard.jsx";
 
-// A protected page (wrapped in <RequireAuth> in main.jsx). Alerts join it later.
+// A protected page (wrapped in <RequireAuth> in main.jsx): profile, watchlists, Telegram alerts.
 export default function AccountPage() {
   const { user } = useAuth();
   return (
@@ -34,6 +35,7 @@ export default function AccountPage() {
           </p>
         </div>
       </div>
+      <TelegramCard />
     </>
   );
 }

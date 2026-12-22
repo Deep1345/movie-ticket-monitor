@@ -1,8 +1,8 @@
-"""Admin pages for alerts: browse change events and the notifications they produced."""
+"""Admin pages for alerts: change events, the notifications they produced, and Telegram."""
 
 from django.contrib import admin
 
-from .models import ChangeEvent, Notification
+from .models import ChangeEvent, Delivery, Notification, TelegramLink
 
 
 @admin.register(ChangeEvent)
@@ -28,3 +28,26 @@ class NotificationAdmin(admin.ModelAdmin):
     search_fields = ["user__username"]
     list_select_related = ["user", "event", "event__city", "event__movie", "event__theatre"]
     raw_id_fields = ["user", "subscription", "event"]
+
+
+@admin.register(TelegramLink)
+class TelegramLinkAdmin(admin.ModelAdmin):
+    """Who has linked Telegram. The connect code is a one-time secret, so it isn't shown."""
+
+    list_display = ["user", "is_active", "linked_at"]
+    list_filter = ["is_active"]
+    search_fields = ["user__username"]
+    raw_id_fields = ["user"]
+    exclude = ["connect_code"]
+    readonly_fields = ["chat_id", "code_expires_at", "linked_at"]
+
+
+@admin.register(Delivery)
+class DeliveryAdmin(admin.ModelAdmin):
+    """Telegram messages: what was sent, what is waiting, and what failed (with the error)."""
+
+    list_display = ["notification", "channel", "status", "attempts", "sent_at", "last_error"]
+    list_filter = ["channel", "status"]
+    search_fields = ["notification__user__username"]
+    list_select_related = ["notification__user", "notification__event"]
+    raw_id_fields = ["notification"]

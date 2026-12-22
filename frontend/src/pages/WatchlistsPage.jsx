@@ -70,6 +70,10 @@ function WatchlistCard({ watchlist, onChange }) {
   const [error, setError] = useState(null);
   const w = watchlist;
 
+  // After a change the list is fetched again, and this card gets a new `watchlist` object.
+  // Only then is it ready for the next click: earlier, a click would act on the old values.
+  useEffect(() => setBusy(false), [watchlist]);
+
   async function run(action) {
     setBusy(true);
     setError(null);
@@ -83,6 +87,7 @@ function WatchlistCard({ watchlist, onChange }) {
   }
 
   const togglePause = () => run(() => apiPatch(`/api/watchlists/${w.id}/`, { is_active: !w.is_active }));
+  const toggleTelegram = () => run(() => apiPatch(`/api/watchlists/${w.id}/`, { telegram: !w.telegram }));
   const remove = () => {
     if (window.confirm(`Delete the watchlist for ${w.movie_title || "any movie"} in ${w.city_name}?`)) {
       run(() => apiDelete(`/api/watchlists/${w.id}/`));
@@ -106,6 +111,10 @@ function WatchlistCard({ watchlist, onChange }) {
           Alerts for:{" "}
           {w.event_types.length ? w.event_types.map(eventTypeLabel).join(", ") : "every kind of change"}
         </p>
+        <label className="checkbox small watchlist-telegram">
+          <input type="checkbox" checked={w.telegram} onChange={toggleTelegram} disabled={busy} />
+          Also send to Telegram (when connected on your Account page)
+        </label>
         {error && <FieldErrors messages={errorsFrom(error)._form} />}
       </div>
       <div className="watchlist-actions">
@@ -135,6 +144,7 @@ const EMPTY_FORM = {
   date_from: "",
   date_to: "",
   event_types: [],
+  telegram: true,
 };
 
 // The create form. Errors from the API appear under the field they belong to.
@@ -186,6 +196,7 @@ function WatchlistForm({ initialMovie, initialCitySlug, onCancel, onCreated }) {
       date_from: orNull(form.date_from),
       date_to: orNull(form.date_to),
       event_types: form.event_types,
+      telegram: form.telegram,
     };
     try {
       await apiPost("/api/watchlists/", payload);
@@ -280,6 +291,15 @@ function WatchlistForm({ initialMovie, initialCitySlug, onCancel, onCreated }) {
         </div>
         <FieldErrors messages={flatten(errors.event_types)} />
       </fieldset>
+
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={form.telegram}
+          onChange={(event) => setForm((previous) => ({ ...previous, telegram: event.target.checked }))}
+        />
+        Also send these alerts to Telegram (when connected on your Account page)
+      </label>
 
       <div className="form-actions">
         <button type="button" className="button button-ghost" onClick={onCancel}>

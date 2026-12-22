@@ -325,6 +325,20 @@ else:
 # many seconds ago.
 CATALOG_CACHE_SECONDS = env.int("CATALOG_CACHE_SECONDS", default=60)
 
+# Telegram alerts (Day 11b; see docs/alerts-design.md and docs/daily/day-11b.md).
+# All three come from the environment only: the token is a password for the bot, so it must never
+# be in git. With no token, Telegram is simply switched off (the Account page says so).
+TELEGRAM_BOT_TOKEN = env("TELEGRAM_BOT_TOKEN", default="")
+# The bot's @username without the @, e.g. "TicketMonitorAlertsBot", for the t.me/<bot> link.
+TELEGRAM_BOT_USERNAME = env("TELEGRAM_BOT_USERNAME", default="")
+# A random string we give Telegram with setWebhook. Telegram sends it back in a header on every
+# webhook call, which is how we know a call really came from Telegram.
+TELEGRAM_WEBHOOK_SECRET = env("TELEGRAM_WEBHOOK_SECRET", default="")
+# At most one Telegram message per user in this many seconds; alerts in between are grouped.
+TELEGRAM_MIN_INTERVAL_SECONDS = env.int("TELEGRAM_MIN_INTERVAL_SECONDS", default=120)
+# The website's address, for "See shows" links in messages.
+SITE_URL = env("SITE_URL", default="http://localhost:5173").rstrip("/")
+
 # drf-spectacular: the OpenAPI schema at /api/schema/ and Swagger UI at /api/docs/
 # https://drf-spectacular.readthedocs.io/en/latest/settings.html
 SPECTACULAR_SETTINGS = {

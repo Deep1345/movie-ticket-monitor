@@ -23,7 +23,7 @@ urlpatterns = [
     path("api/", include("accounts.urls")),
     # The watchlists API: /api/watchlists/ and /api/watchlists/{id}/ (logged-in users only)
     path("api/", include("watchlists.urls")),
-    # The notifications API: /api/notifications/ and its actions (logged-in users only)
+    # Alerts: /api/notifications/ (and its actions) and /api/telegram/ (linking, webhook)
     path("api/", include("alerts.urls")),
     # The OpenAPI schema: a machine-readable description of every endpoint (YAML by default,
     # JSON with ?format=json). Tools like Swagger UI and client generators read it.

@@ -123,3 +123,84 @@ class Notification(models.Model):
     def __str__(self):
         state = "read" if self.is_read else "unread"
         return f"{self.user} · {self.event.get_type_display()} ({state})"
+
+
+# ---------------------------------------------------------------------------------------------
+# Telegram (Day 11b). Telegram only *delivers* notifications that already exist; it has no
+# matching of its own. See docs/alerts-design.md, "Telegram delivery rules".
+# ---------------------------------------------------------------------------------------------
+class TelegramLink(models.Model):
+    """Which Telegram chat belongs to which user. One per user.
+
+    How linking works: the website makes a one-time `connect_code` and opens
+    t.me/<bot>?start=<code>. The user presses Start, Telegram sends us "/start <code>" together
+    with their chat id, and we save the chat id here. We never see or store a phone number.
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="telegram_link"
+    )
+    # Telegram's id for the private chat between the user and our bot. Up to 52 bits, so a
+    # BigIntegerField. Empty until the user presses Start.
+    chat_id = models.BigIntegerField(null=True, blank=True)
+    # The one-time code in the t.me link. unique so a code points at exactly one user; null
+    # (not "") once used, because a unique column may hold many NULLs but only one "".
+    connect_code = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    code_expires_at = models.DateTimeField(null=True, blank=True)
+    linked_at = models.DateTimeField(null=True, blank=True)
+    # False until linked, and again after "Disconnect" or when the user blocks the bot.
+    is_active = models.BooleanField(default=False)
+
+    def __str__(self):
+        state = "linked" if self.is_active else "not linked"
+        return f"Telegram for {self.user} ({state})"
+
+
+class Delivery(models.Model):
+    """One notification sent (or to be sent) through one extra channel, here Telegram.
+
+    The in-app Notification always exists; a Delivery only tracks the extra copy. unique on
+    (notification, channel): a notification goes to Telegram at most once, even with retries or
+    two senders running at the same time.
+    """
+
+    class Channel(models.TextChoices):
+        TELEGRAM = "telegram", "Telegram"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"  # waiting to be sent (or to be retried)
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"  # gave up after too many attempts
+        SKIPPED = "skipped", "Skipped"  # not sent on purpose, e.g. the user blocked the bot
+
+    notification = models.ForeignKey(
+        Notification, on_delete=models.CASCADE, related_name="deliveries"
+    )
+    channel = models.CharField(max_length=20, choices=Channel.choices)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    created_at = models.DateTimeField(default=timezone.now)
+    sent_at = models.DateTimeField(null=True, blank=True)
+    # The last error from Telegram, for debugging in the admin. Never contains the bot token.
+    last_error = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["-id"]
+        verbose_name_plural = "deliveries"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["notification", "channel"], name="delivery_once_per_channel"
+            ),
+        ]
+        indexes = [
+            # The sender's question, every run: "which Telegram deliveries are still pending?"
+            # Partial, like the unread index: sent ones (almost all, over time) aren't in it.
+            models.Index(
+                fields=["channel", "id"],
+                condition=Q(status="pending"),
+                name="delivery_pending",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.get_channel_display()} · notification {self.notification_id} ({self.status})"

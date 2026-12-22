@@ -1,5 +1,5 @@
 # Progress
-**Current day:** 10 (complete)   **Last completed step:** D10.S3   **Next step:** D11.S1
+**Current day:** 12 (complete)   **Last completed step:** D12.S3   **Next step:** D13.S1
 
 ---
 
@@ -2118,3 +2118,315 @@ open ones. They are listed here so it's clear these weren't hand-written practic
     and 404. No console errors.
 - **Unchanged:** the README still explains that showtimes are simulated, which is useful for developers, and so
   does the API docs description.
+
+---
+
+## D11.S1 — `detect_changes(old, new)`  ✅ Done
+**Date:** 2026-12-22
+
+**Plan**
+- A pure function in `alerts/services.py`: no database, no clock.
+- Input: two small `ShowtimeState` snapshots, before and after. `old` is `None` for a new show.
+- Output: `DetectedChange` objects (type, old and new status, `event_key`).
+
+**What was done**
+- The status rules:
+  - no `old` → `new_showtime` (but a show that starts out cancelled is not news);
+  - sold out or cancelled → available or filling fast = `seats_available`;
+  - available → filling fast = `filling_fast`;
+  - available or filling fast → sold out = `sold_out`;
+  - anything → cancelled = `cancelled`;
+  - filling fast → available, cancelled → sold out, or a seats-only change = no event.
+- **`event_key`** = sha256 of (type, showtime, new status, **10-minute time slot**), 64 hex characters.
+- **This differs from the plan's `hash(type, showtime, new_status)`, on purpose.** Without a time part, the same
+  change would have the same key forever. A show selling out on Monday and again on Friday could then only alert
+  once, ever. Within one slot, a duplicate is still refused. The cooldown (S3) keeps real repeats at least 10
+  minutes apart, so they always fall in a new slot.
+- `detect_changes` takes `at=` (when the change happened) instead of reading the clock, so it stays pure.
+
+**Files**
+- `backend/alerts/services.py` — created
+- `backend/alerts/tests/test_detect_changes.py` — 26 tests: every status pair, seats-only, new shows, the key
+
+**How to verify**
+- `../.venv/bin/pytest -q alerts/tests/test_detect_changes.py` needs no database and runs in well under a
+  second.
+
+---
+
+## D11.S2 — `match_subscriptions(event)`  ✅ Done
+**Date:** 2026-12-22
+
+**What was done**
+- One query: active watchlists, the event's city, created **at or before** the event.
+- Movie, theatre, format and date range: an empty field means "any". The date is the show's date in Indian time.
+- `event_types`: empty, or it contains the type (PostgreSQL array `@>`).
+- An event with no showtime ("new movie in the city") only matches watchlists with no theatre, format or dates.
+  A narrower watchlist hears about the movie through its own `new_showtime` event instead. This is a rule to
+  confirm in D12.S1.
+
+**How to verify**
+- `test_services.py::TestMatchSubscriptions`: right matches across 7 kinds of watchlist, the created-after rule,
+  the date range, and exactly 1 query.
+
+---
+
+## D11.S3 — `record_change(showtime_data)`  ✅ Done
+**Date:** 2026-12-22
+
+**What was done**
+- Input: a `ShowtimeData` (what a provider says about one show). `ShowtimeData.from_showtime(show, status=…)`
+  copies an existing show with some changes.
+- Everything runs inside one `transaction.atomic()`:
+  1. `select_for_update()` on the showtime, found by (source, external_id), so a second update to the same show
+     waits.
+     - A new show is created in a savepoint.
+     - If two callers create the same show at once, the unique constraint lets one in, and the other locks it
+       and carries on as an update.
+  2. Save the new state, then `detect_changes(old, new)`.
+  3. **Cooldown:** drop a change if the same type was recorded for the same show in the last 10 minutes. The new
+     state is still saved.
+  4. The first upcoming, not-cancelled show of a movie in a city also adds `new_movie_in_city`, linked to the city
+     and movie only.
+  5. Each event is saved with `get_or_create(event_key=…)`. An existing key means someone already handled it, so
+     it is skipped.
+  6. Notifications are created with `bulk_create(ignore_conflicts=True)`.
+- Input is checked first: an unknown status or negative seats raises `ValueError`, and nothing is saved.
+- Each call is logged: show, created, event key prefixes and the number of notifications.
+
+**How to verify**
+- `test_services.py::TestRecordChange` (7 tests):
+  - one event and the right notification;
+  - the same data twice gives one alert;
+  - a flapping show alerts once per kind, and again after the cooldown;
+  - a new movie is also announced, but its second show isn't;
+  - bad data saves nothing.
+- **Mutation check:** 8 rules were broken on purpose, one at a time (cooldown, paused watchlists, created-after,
+  format, the first-show check, the key's time slot, cancelled → available, and saving the state). Each one made a
+  test fail, and the code was restored afterwards.
+  - At first, the cooldown and first-show breaks were *not* caught: the event_key's time slot was hiding them.
+  - The tests now put the changes in different time slots on purpose.
+
+---
+
+## D11.S4 — `simulate_change` command  ✅ Done
+**Date:** 2026-12-22
+
+**What was done**
+- `manage.py simulate_change --type new_showtime|restock|sell_out|cancel --city <slug> [--showtime ID]
+  [--movie ID] [--seed N]`.
+- It picks a suitable upcoming show (for example, restock picks a sold-out one), builds its new `ShowtimeData`
+  and calls `record_change()`. It contains no alert logic.
+- New shows get `source="simulated"`, so `seed_data --reset` leaves them alone.
+- It prints the show, the events and the number of notifications, or "No alert" (for a cooldown or a non-event).
+- Clear errors for an unknown city or showtime, no show to change, and wrong option combinations.
+
+**Files**
+- `backend/alerts/management/commands/simulate_change.py`, `backend/alerts/tests/test_simulate_change.py`
+  (8 tests)
+- `docs/daily/day-11.md`, `docs/alerts-design.md` (status updated)
+
+**How to verify**
+- `../.venv/bin/pytest -q` gives **370 passed**; alerts is at 96% coverage.
+- ruff and `makemigrations --check` are clean.
+- Live on the local database, with a temporary user who had two watchlists: "Chennai, anything" and "King,
+  Chennai, sold out only".
+
+  | Command | Result |
+  |---|---|
+  | `sell_out --city chennai` (Dune) | 1 event, 1 notification (the whole-city watchlist only) |
+  | `restock --showtime <same>` | "Seats available again", 1 notification |
+  | `sell_out --showtime <same>` | "No alert" (cooldown) |
+  | `new_showtime --city chennai` | "New showtime", 1 notification |
+  | `sell_out` on a King show | 2 notifications (both watchlists) |
+  | `restock --city mumbai` | `No upcoming sold out show in Mumbai to change.` |
+
+  Cleaned up afterwards: the user, the simulated show and the events. The two shows changed were set back to
+  available.
+
+**Own it (not done, it's yours):** the "filling fast" rule (for example, under 20% of seats left).
+
+---
+
+## D11b.S1 — Telegram tables  ✅ Done
+**Date:** 2026-12-22
+
+**Plan**
+- A per-watchlist switch, a one-per-user link table and a per-channel delivery table.
+- Secrets only in the environment.
+
+**What was done**
+- `Subscription.telegram` (default `True`). The API returns and accepts it.
+- `Subscription.summary()` describes a watchlist in words, e.g. "King in Chennai · IMAX 2D · 24 Dec–26 Dec", for
+  messages.
+- **`TelegramLink`:**
+  - `user` (one-to-one) and `chat_id` (bigint);
+  - `connect_code` (unique, NULL once used) and `code_expires_at`;
+  - `linked_at` and `is_active`.
+  - No phone number is stored.
+- **`Delivery`:**
+  - `notification`, `channel` (`telegram`), `status` (pending, sent, failed or skipped);
+  - `attempts`, `created_at`, `sent_at` and `last_error`;
+  - **unique (notification, channel)**, and a partial index on pending rows.
+- Settings, all read from the environment with empty defaults: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`,
+  `TELEGRAM_WEBHOOK_SECRET`, `TELEGRAM_MIN_INTERVAL_SECONDS` (120) and `SITE_URL`.
+- Both tables are in the admin. The connect code is hidden there.
+
+**Files**
+- `backend/watchlists/models.py`, `serializers.py`, `migrations/0002_subscription_telegram.py`
+- `backend/alerts/models.py`, `admin.py`, `migrations/0002_telegram_link_and_delivery.py`
+- `backend/config/settings.py`, `.env.example`, `render.yaml`
+
+---
+
+## D11b.S2 — Connect Telegram  ✅ Done
+**Date:** 2026-12-22
+
+**What was done**
+- `alerts/telegram.py`: a small Bot API client using the standard library `urllib` (**no new dependency**).
+  - Errors carry Telegram's reason and code, but never the URL, so the token can't leak into logs.
+  - A 403 counts as "blocked".
+- `alerts/delivery.py`:
+  - `start_linking(user)` makes a one-time 32-character code, valid 15 minutes, and returns
+    `https://t.me/<bot>?start=<code>`;
+  - `handle_update()` understands `/start <code>` (private chats only), `/stop`, and the bot being blocked
+    (`my_chat_member` → kicked);
+  - `disconnect(user)`.
+- **API:**
+  - `GET /api/telegram/` gives `{enabled, linked, linked_at, bot_username}`;
+  - `POST /api/telegram/connect/` gives `{url, expires_at}`, or a 503 `telegram_unavailable` without a bot;
+  - `POST /api/telegram/disconnect/`;
+  - `POST /api/telegram/webhook/` has no login, CSRF or throttle. Instead it requires the
+    `X-Telegram-Bot-Api-Secret-Token` header, compared with `hmac.compare_digest`, otherwise 403. It isn't listed
+    in the API docs.
+- **Commands:**
+  - `telegram_webhook --url|--info|--delete` (setWebhook with our secret);
+  - `telegram_poll` for local development (getUpdates; no public URL needed);
+  - `send_telegram [--loop N]`.
+
+---
+
+## D11b.S3 — Sending, plus the UI  ✅ Done
+**Date:** 2026-12-22
+
+**What was done**
+- `record_change()` calls `queue_deliveries(event)` inside its transaction.
+  - It creates one pending `Delivery` per notification **only if** the watchlist has `telegram` on and the user's
+    link is active.
+  - No match means no notification, which means no delivery.
+- `send_pending_after_commit()` sends with `transaction.on_commit`. Nothing is sent if the transaction rolls back,
+  and an error is logged, never raised.
+- **`send_pending()`:**
+  - one **grouped** message per user;
+  - at most one message per user every 120 seconds (the rest wait);
+  - each line names the matching watchlist;
+  - at most 10 lines, then "…and N more";
+  - a "See shows" button only when `SITE_URL` is https;
+  - all user text is HTML-escaped.
+  - It locks the user's `TelegramLink` row, so two senders can't send the same alerts twice.
+  - A failure is retried, then marked `failed` after 5 attempts.
+  - A 403 unlinks the user and skips their alerts.
+  - A watchlist deleted, or switched off, before sending is skipped.
+- **UI** (built freely):
+  - an Account page "Telegram alerts" card: connect → "Open Telegram" → the page polls until "Connected", then
+    Disconnect;
+  - a per-watchlist "Also send to Telegram" checkbox, also in the create form.
+- **Bug fixed along the way** (from Day 9): after one Pause, Resume or Telegram click, a watchlist card stayed
+  disabled until the page was reloaded. It now becomes clickable again when the refreshed watchlist arrives.
+
+**Files**
+- `backend/alerts/delivery.py`, `telegram.py`, `telegram_views.py`, `urls.py`, `services.py`,
+  `management/commands/telegram_webhook.py`, `telegram_poll.py`, `send_telegram.py`
+- **Tests:** `alerts/tests/conftest.py` (a fake Telegram); `test_telegram_linking.py` (17),
+  `test_telegram_delivery.py` (15), `test_telegram_client.py` (14). The root `conftest.py` blocks real Telegram
+  calls in every test.
+- `frontend/src/components/TelegramCard.jsx`, `pages/AccountPage.jsx`, `pages/WatchlistsPage.jsx`, `styles.css`,
+  `Icons.jsx`
+- `docs/deploy.md` ("Telegram on Render"), `docs/alerts-design.md`, `docs/daily/day-11b.md`
+
+**How to verify**
+- `../.venv/bin/pytest -q` gives **417 passed**.
+- ruff, `makemigrations --check` and `spectacular --validate --fail-on-warn` are clean. `npm run build` passes.
+- **Mutation check.** 11 rules were broken one at a time, and each made a test fail. The code was restored
+  afterwards. The rules:
+  - the telegram flag and an active link;
+  - codes expiring, and codes being one-time;
+  - the interval;
+  - 403 handling, and giving up after 5 attempts;
+  - group chats ignored;
+  - deleted watchlists skipped;
+  - the webhook secret.
+- **Live**, with a fake bot token and playing Telegram's part with curl:
+  - Connect showed the t.me link;
+  - the webhook refused the wrong secret (403) and accepted the right one;
+  - the Account page switched to "Connected" by itself;
+  - `simulate_change` queued a Telegram copy, and Telegram's real answer to the fake token ("Unauthorized") left it
+    pending with `attempts=1`. `send_telegram` retried it.
+- A real call to api.telegram.org with a fake token returned `401 Unauthorized`, which proves TLS works. The error
+  text didn't contain the token.
+- Temporary users, events and shows were cleaned up afterwards.
+
+**Not done yet:** a real bot. You create one with @BotFather (5 minutes; `docs/daily/day-11b.md`), then follow
+`docs/deploy.md` → "Telegram on Render".
+
+---
+
+## D12.S1 — Edge cases for `alerts/services.py`  ✅ Done
+**Date:** 2026-12-22
+
+**Listed, and the developer chose all 9:**
+1. a late-night show (12:30 am) belongs to the next *Indian* date;
+2. date range edges: both ends included, and open-ended ranges;
+3. movie + theatre + format all set must all match;
+4. two watchlists for one user give two notifications; a watchlist with several event types matches each;
+5. cooldown edges: 9:59 later is still cooling down, exactly 10:00 alerts; it is per type and per showtime;
+6. a watchlist created at the event's exact instant matches; one microsecond later doesn't;
+7. a replayed `event_key` creates no event and no notifications;
+8. new-movie rules: cancelled, past and other-city shows don't count; the event only reaches broad watchlists;
+9. two workers creating the same new show at once.
+
+Plus the plan's required test: two workers updating one show at once.
+
+**Decision:** the "new movie in the city" rule from Day 11 stays strict. The alert only reaches watchlists with
+no theatre, format or dates. A test now pins this down.
+
+---
+
+## D12.S2 — Edge-case tests  ✅ Done
+**Date:** 2026-12-22
+
+**What was done**
+- `backend/alerts/tests/test_services_edge_cases.py`: 20 tests for cases 1–8, plus "negative seats are refused".
+- `_notify()` docstring corrected: it returns how many watchlists matched, which equals the rows created because
+  it only runs for brand-new events.
+- **Mutation check.** 12 rules were broken one at a time. Each made a test fail, and the code was restored.
+  - The late-night test first **missed** "UTC date instead of Indian date". It was passing the show object as
+    built in Indian time, while real code loads it from the database in UTC.
+  - The test now reloads the show, and catches it.
+
+---
+
+## D12.S3 — Concurrency tests  ✅ Done
+**Date:** 2026-12-22
+
+**What was done**
+- `backend/alerts/tests/test_concurrency.py` (`django_db(transaction=True)`):
+  - 2 real threads, each with its own PostgreSQL connection, started together with a `threading.Barrier`;
+  - `detect_changes` is slowed by 0.3 s, so the race happens every time rather than by luck.
+- **Two updates, one show:** one event and one notification.
+  - The test also records the `old` status each worker saw: `[available, sold_out]`.
+  - That proves the **row lock** made the second worker wait and read the first one's result. The unique
+    `event_key` alone would also have given one event, so counting events wouldn't prove the lock.
+- **Two creates, one new show:** one showtime, a `new_movie_in_city` and a `new_showtime` event, and 2
+  notifications.
+  - One worker is `created=True`, the other `False`: it hit the unique index, took the `IntegrityError` path and
+    became an update.
+- Run 5 times in a row: 5/5 passed. Breaking the lock, or the `IntegrityError` fallback, each makes a test fail.
+
+**How to verify**
+- `../.venv/bin/pytest -q` gives **439 passed**.
+- `--cov=alerts`: `alerts/services.py` **100%** (target: over 90%).
+- ruff and `makemigrations --check` are clean.
+- `docs/daily/day-12.md` written, with isolation levels and row locks in PostgreSQL.
+
+**Own it (yours):** write one test completely by hand.

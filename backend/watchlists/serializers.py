@@ -3,7 +3,7 @@
 Input (POST / PATCH):
     {"city": 3, "movie": 12, "theatre": null, "format": "IMAX_2D",
      "date_from": "2026-12-24", "date_to": "2026-12-26",
-     "event_types": ["seats_available", "sold_out"], "is_active": true}
+     "event_types": ["seats_available", "sold_out"], "is_active": true, "telegram": true}
 Only "city" is required. Everything else left out (or null / "" / []) means "any".
 
 Output adds: id, created_at, and names for display (city_name, movie_title, theatre_name), so the
@@ -54,6 +54,7 @@ class SubscriptionSerializer(serializers.ModelSerializer):
             "date_to",
             "event_types",
             "is_active",
+            "telegram",
             "created_at",
         ]
         # id and created_at are set by the database, never by the client.
