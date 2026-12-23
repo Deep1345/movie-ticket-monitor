@@ -87,6 +87,7 @@ def test_me_returns_the_logged_in_user(browser, user):
         "username": "asha",
         "email": "asha@example.com",
         "first_name": "",
+        "is_theatre_manager": False,
     }
 
 
@@ -227,6 +228,7 @@ def test_register_creates_a_user_and_logs_them_in(browser):
         "username": "ravi",
         "email": "ravi@example.com",
         "first_name": "",
+        "is_theatre_manager": False,
     }
     assert "password" not in body
     user = User.objects.get(username="ravi")

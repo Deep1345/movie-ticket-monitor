@@ -3,6 +3,7 @@
 import pytest
 from django.db import OperationalError
 from redis.exceptions import ConnectionError as RedisConnectionError
+from rest_framework.throttling import SimpleRateThrottle
 
 from core import health
 
@@ -61,14 +62,15 @@ class TestHealth:
             "error": "OperationalError",
         }
 
-    def test_needs_no_login_and_is_not_throttled(self, api_client, settings):
-        settings.REST_FRAMEWORK = {
-            **settings.REST_FRAMEWORK,
-            "DEFAULT_THROTTLE_RATES": {
-                **settings.REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"],
-                "anon": "2/min",
-            },
-        }
+    def test_needs_no_login_and_is_not_throttled(self, api_client, monkeypatch):
+        # monkeypatch, not settings: DRF copies the rates onto the class at import time
+        # (see core/tests/test_throttling.py). With "anon": "2/min", a throttled view would
+        # answer 429 on the third call.
+        rates = {**SimpleRateThrottle.THROTTLE_RATES, "anon": "2/min"}
+        monkeypatch.setattr(SimpleRateThrottle, "THROTTLE_RATES", rates)
+        assert api_client.get("/api/cities/").status_code == 200  # control: this one is limited
+        assert api_client.get("/api/cities/").status_code == 200
+        assert api_client.get("/api/cities/").status_code == 429
         statuses = {api_client.get(URL).status_code for _ in range(5)}
         assert statuses == {200}
 

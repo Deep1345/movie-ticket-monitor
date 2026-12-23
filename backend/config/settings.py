@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "catalog.apps.CatalogConfig",
     "watchlists.apps.WatchlistsConfig",
     "alerts.apps.AlertsConfig",
+    "theatre_managers.apps.TheatreManagersConfig",  # Day 14b: people who run a theatre
 ]
 
 # Use our own User model (accounts/models.py) instead of Django's built-in one.
@@ -269,6 +270,8 @@ REST_FRAMEWORK = {
         "user": env("THROTTLE_USER_RATE", default="240/min"),
         # Login attempts per IP: slows down password guessing.
         "login": env("THROTTLE_LOGIN_RATE", default="5/min"),
+        # Theatre managers' changes (each one can alert many people): theatre_managers/views.py.
+        "manage": env("THROTTLE_MANAGE_RATE", default="60/min"),
     },
     # How many proxies sit in front of Django. Throttles key anonymous clients by IP; behind a
     # proxy, the real IP is in the X-Forwarded-For header, which clients can also write into.

@@ -26,6 +26,8 @@ urlpatterns = [
     path("api/", include("watchlists.urls")),
     # Alerts: /api/notifications/ (and its actions) and /api/telegram/ (linking, webhook)
     path("api/", include("alerts.urls")),
+    # The theatre manager API (Day 14b): /api/manage/...
+    path("api/", include("theatre_managers.urls")),
     # Health check for Render and uptime monitors: 200 if PostgreSQL (and Redis) answer, else 503.
     path("api/health/", HealthView.as_view(), name="health"),
     # The OpenAPI schema: a machine-readable description of every endpoint (YAML by default,

@@ -447,6 +447,25 @@ Goal: alerts visible in the browser, and a backend you can see inside.
 
 Own it: follow one `simulate_change` through the logs by its request or event ID.
 
+#### Day 14b — Theatre managers (added 2026-12-23, developer's request)
+
+Goal: a second role. Theatre managers change their own theatres' shows, and every change goes through
+`record_change()`, so it alerts matching watchlists in the app and on Telegram. This makes alerts easy to test by hand.
+
+- **D14b.S1** A `theatre_managers` app with `TheatreManager(user, theatre)`, unique per pair. Being a manager means
+  having at least one row; only an admin creates them. Admin page, `is_theatre_manager` in `/api/auth/me/`, and a
+  `create_demo_managers` command (password from `DEMO_MANAGER_PASSWORD`, never committed).
+- **D14b.S2** `/api/manage/`: theatres, movies, showtimes (list, add, edit price/seats/screen, a status action, delete).
+  - Rules: only your own theatres (others are 404); shows that started and cancelled shows are locked (409);
+    no clashing shows on one screen; delete only when nobody was alerted (otherwise cancel).
+  - Status changes are made under a row lock. Writes have their own `manage` rate limit.
+- **D14b.S3** [UI] A `/manage` page and a "Manage" header link for managers only. Each change shows how many alerts it
+  sent.
+- **D14b.S4** Tests (permissions, every alert type, rules, demo command). A browser check: the manager acts, the
+  watching user's badge and alerts update. Create the demo managers locally and on Neon. Write `docs/daily/day-14b.md`.
+
+Own it: let a manager change a show's start time. Decide which alert that should send, and why.
+
 #### Day 14 — Review and buffer
 
 - **D14.S1** Finish anything left from days 8–13.

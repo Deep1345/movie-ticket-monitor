@@ -165,6 +165,19 @@ Optional. Without it the site works the same, and the Account page says Telegram
   - To follow one request: copy the header from the browser (DevTools → Network → the request → Response
     headers), then search the Render logs for it.
 
+## Demo theatre managers (added on Day 14b)
+
+The `/manage` page is for theatre managers. To create the demo accounts on Neon, run this from your laptop. It reads
+`DEMO_MANAGER_PASSWORD` from `.env`:
+
+```bash
+cd backend
+(set -a; source ../.env.neon; set +a; export DATABASE_URL="$DATABASE_URL_UNPOOLED"; \
+ ../.venv/bin/python manage.py create_demo_managers)
+```
+
+Run it again to reset the password. Add `--remove` to delete the accounts.
+
 ## Troubleshooting
 
 | Symptom | Likely cause |

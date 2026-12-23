@@ -865,3 +865,43 @@ a.venue-name:hover { color: var(--accent); text-decoration: none; }
   .alert-item { flex-wrap: wrap; }
   .alert-actions { width: 100%; padding-left: 1.4rem; }
 }
+
+/* ============================================================================================
+   Manage shows (/manage, theatre managers only)
+   ============================================================================================ */
+.notice-success { color: var(--green); background: color-mix(in srgb, var(--green) 8%, var(--surface)); border: 1px solid color-mix(in srgb, var(--green) 30%, var(--border)); }
+.button-danger { background: var(--red); border-color: var(--red); color: #fff; }
+.button-danger:hover { background: color-mix(in srgb, var(--red) 88%, #000); }
+.manage-theatre { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 1rem; font-size: 0.9rem; }
+.manage-list { display: flex; flex-direction: column; gap: 0.6rem; }
+.manage-show {
+  padding: 0.9rem 1.1rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.manage-show.cancelled { background: var(--surface-2); }
+.manage-show.cancelled .manage-show-info h3,
+.manage-show.cancelled .manage-show-time { color: var(--muted); }
+.manage-show-main { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.manage-show-time { min-width: 5.2rem; font-size: 1.05rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+.manage-show-info { flex: 1; min-width: 14rem; }
+.manage-show-info h3 { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin: 0 0 0.2rem; font-size: 1rem; font-weight: 600; }
+.manage-show-info p { margin: 0; }
+.manage-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.manage-inline {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  margin-top: 0.9rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+.manage-inline p { margin: 0; font-size: 0.9rem; }
+.manage-inline .field { max-width: 14rem; }
+.manage-inline .form-grid .field { max-width: none; }
+.manage-inline-actions { display: flex; gap: 0.5rem; }
+@media (max-width: 640px) {
+  .manage-show-main { align-items: flex-start; }
+  .manage-actions { width: 100%; }
+}

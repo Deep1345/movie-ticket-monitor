@@ -13,9 +13,16 @@ class UserSerializer(serializers.ModelSerializer):
     first_name is "" when the user didn't give one.
     """
 
+    # True if the user manages at least one theatre (theatre_managers app): the UI then shows
+    # the "Manage" page.
+    is_theatre_manager = serializers.SerializerMethodField()
+
     class Meta:
         model = User
-        fields = ["id", "username", "email", "first_name"]
+        fields = ["id", "username", "email", "first_name", "is_theatre_manager"]
+
+    def get_is_theatre_manager(self, user) -> bool:
+        return user.theatre_roles.exists()
 
 
 class RegisterSerializer(serializers.ModelSerializer):

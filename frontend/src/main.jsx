@@ -9,6 +9,7 @@ import AlertsPage from "./pages/AlertsPage.jsx";
 import CityMovies from "./pages/CityMovies.jsx";
 import CityPicker from "./pages/CityPicker.jsx";
 import LoginPage from "./pages/LoginPage.jsx";
+import ManagePage from "./pages/ManagePage.jsx";
 import MovieShowtimes from "./pages/MovieShowtimes.jsx";
 import NotFound from "./pages/NotFound.jsx";
 import RegisterPage from "./pages/RegisterPage.jsx";
@@ -49,6 +50,14 @@ createRoot(document.getElementById("root")).render(
               element={
                 <RequireAuth>
                   <AlertsPage />
+                </RequireAuth>
+              }
+            />
+            <Route
+              path="manage"
+              element={
+                <RequireAuth>
+                  <ManagePage />
                 </RequireAuth>
               }
             />

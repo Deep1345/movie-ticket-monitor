@@ -1,5 +1,5 @@
 # Progress
-**Current day:** 13 (complete)   **Last completed step:** D13.S3   **Next step:** D14.S1
+**Current day:** 14b (complete)   **Last completed step:** D14b.S4   **Next step:** D14.S1
 
 ---
 
@@ -2533,3 +2533,71 @@ no theatre, format or dates. A test now pins this down.
 - Test data was cleaned up. The 3 changed seed shows were put back to their status before the first event.
 
 **Own it (yours):** follow one `simulate_change` through the logs by its request or event id.
+
+---
+
+## Day 14b — Theatre managers  ✅ Done (D14b.S1–S4)
+**Date:** 2026-12-23. Added at the developer's request; the plan was approved with the recommended options.
+
+**Decisions**
+- **Delete or cancel:** delete only a show nobody was alerted about. Any other show must be cancelled, so the people
+  watching it hear about it.
+- **Filling fast:** a button the manager presses. The "Filling fast" alert already existed (available → filling
+  fast, since Day 11), so no new alert type was needed.
+- **Who becomes a manager:** admin only (Django admin, or the `create_demo_managers` command).
+
+**What was done**
+- **S1:**
+  - new app `theatre_managers`, with `TheatreManager(user, theatre)` (unique per pair) and migration `0001`;
+  - an admin page with autocomplete;
+  - `UserSerializer.is_theatre_manager`;
+  - `create_demo_managers` and `--remove`. The password is read from `DEMO_MANAGER_PASSWORD` in `.env`, never printed,
+    and checked by Django's password validators. It won't take over a normal user who has the same name.
+- **S2:**
+  - `services.py`: `add_show`, `change_status`, `edit_show` and `delete_show`. Every change calls `record_change()`;
+    changes run under a row lock, and other theatres' shows are 404.
+  - Rules: shows that started and cancelled shows are locked (409 `show_locked`); a new show must be in the future and
+    at most 30 days ahead; no overlapping shows on one screen (cancelled shows don't count); sold out sets seats to 0;
+    reopening needs at least 1 seat; delete is refused once anyone was alerted (409 `already_alerted`).
+  - Endpoints: `/api/manage/theatres|movies|showtimes/` and `showtimes/{id}/status/`. Every change returns
+    `{"showtime", "alerts": {"events", "notifications"}}`.
+  - A `manage` throttle (60/min) applies to writes only.
+- **S3:** `ManagePage.jsx`:
+  - theatre tabs and date chips;
+  - a row per show with the buttons that fit its status: Filling fast, Available, Sold out, Reopen (asks for seats),
+    Edit, Cancel show (confirmation), and Delete (only while nobody was alerted);
+  - an Add show form, with screen suggestions;
+  - a green message after each change, e.g. `"Sold out": 1 alert sent`.
+  - Also: a "Manage" link in the header for managers, and CSS.
+
+**Problems met**
+- The screen list repeated every screen once per show. `.distinct()` with the model's default ordering
+  (`start_time`) adds that column to `SELECT DISTINCT`. Fixed with `.order_by()`; a test fails if it comes back.
+- The API docs generator crashed on the request-dependent querysets. Fixed with `swagger_fake_view` checks, and the
+  serializer now copes without a request.
+- The Day 13 health test changed throttle rates through `settings`, which DRF ignores after import, so it proved
+  nothing. Both throttle tests now patch `SimpleRateThrottle.THROTTLE_RATES`. The health test now includes a control
+  request that does get throttled.
+
+**Demo accounts** (local and Neon; one shared password, in `.env` as `DEMO_MANAGER_PASSWORD`):
+
+| Username | Name | Theatres |
+|---|---|---|
+| mumbai.manager | Rohan | PVR Dynamix; PVR ICON Phoenix Palladium |
+| delhi.manager | Priya | PVR Select City Walk |
+| bengaluru.manager | Arjun | INOX Garuda Mall |
+| chennai.manager | Kavya | PVR Sathyam |
+| ahmedabad.manager | Neha | PVR Acropolis; PVR Palladium Mall |
+
+**How to verify**
+- `../.venv/bin/pytest -q` gives **513 passed**. `theatre_managers` has 45 tests and 98% coverage.
+  ruff, `makemigrations --check`, `spectacular --validate --fail-on-warn` and `npm run build` are clean.
+- **Chrome check:**
+  - as `mumbai.manager`: Filling fast, Sold out, Reopen with 15 seats, Cancel and Add show each said "1 alert sent";
+  - adding a second show in the same screen slot showed "Screen 9 is busy then…";
+  - Edit price showed "This change doesn't send alerts";
+  - then, as a user with a Mumbai watchlist: the badge was 5, and `/alerts` listed all five types; `/manage` showed
+    "For theatre managers", and the API returned 403;
+  - no console errors after the fix.
+- **Neon:** `migrate` applied `theatre_managers.0001` and `create_demo_managers` linked 7 theatres; the login was
+  checked. The live site kept answering 200. The `/manage` page goes live with the next push.

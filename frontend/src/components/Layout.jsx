@@ -89,6 +89,12 @@ export default function Layout() {
                 Watchlists
               </NavLink>
             )}
+            {/* Only theatre managers (Day 14b) see this. */}
+            {user?.is_theatre_manager && (
+              <NavLink to="/manage" className="header-link">
+                Manage
+              </NavLink>
+            )}
           </nav>
           <div className="header-spacer" />
           <ThemeToggle />
