@@ -321,24 +321,21 @@ function ShowRow({ show, onDone }) {
                 {show.status !== "sold_out" && (
                   <button
                     type="button"
-                    className="icon-button"
+                    className="button button-ghost button-small"
                     disabled={busy}
                     onClick={() => setPanel({ kind: "edit" })}
-                    aria-label="Edit price, seats or screen"
                     title="Edit price, seats or screen"
                   >
-                    <PencilIcon size={15} />
+                    <PencilIcon size={14} /> Edit
                   </button>
                 )}
                 <button
                   type="button"
-                  className="icon-button danger"
+                  className="button button-ghost button-small danger"
                   disabled={busy}
                   onClick={() => setPanel({ kind: "cancel" })}
-                  aria-label="Cancel show"
-                  title="Cancel show"
                 >
-                  <XIcon size={16} />
+                  <XIcon size={14} /> Cancel show
                 </button>
               </div>
             </>

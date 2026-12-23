@@ -944,7 +944,8 @@ a.venue-name:hover { color: var(--accent); text-decoration: none; }
   background: var(--surface-2); border: 1px solid var(--border);
 }
 .manage-show-controls { display: flex; align-items: center; gap: 0.5rem; justify-content: flex-end; }
-.manage-show-more { display: flex; gap: 0.15rem; }
+.manage-show-more { display: flex; gap: 0.4rem; }
+.manage-show-more .button { display: inline-flex; align-items: center; gap: 0.3rem; white-space: nowrap; }
 .manage-cancelled-label { font-size: 0.82rem; font-weight: 600; color: var(--muted); padding: 0.4rem 0.75rem; border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); }
 
 /* Status segmented control */
@@ -1021,8 +1022,10 @@ a.venue-name:hover { color: var(--accent); text-decoration: none; }
   .manage-show-main { grid-template-columns: 4.2rem minmax(0, 1fr); gap: 0.75rem 0.9rem; }
   .manage-show-figures { grid-column: 1 / -1; justify-content: space-between; }
   .seats { flex-direction: row; align-items: baseline; gap: 0.3rem; }
-  .manage-show-controls { gap: 0.4rem; }
-  .segmented { flex: 1; min-width: 0; }
+  .manage-show-controls { gap: 0.4rem; flex-wrap: wrap; }
+  .manage-show-more { flex: 1; }
+  .manage-show-more .button { flex: 1; justify-content: center; }
+  .segmented { flex: 1 1 100%; min-width: 0; }
   .segment { flex: 1; justify-content: center; padding: 0.4rem 0.3rem; font-size: 0.74rem; }
   .segment::before { display: none; }
   .manage-inline-danger { flex-direction: column; align-items: stretch; }
