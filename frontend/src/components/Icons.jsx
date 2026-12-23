@@ -100,3 +100,18 @@ export const CheckIcon = (p) => (
     <path d="M20 6 9 17l-5-5" />
   </Icon>
 );
+export const PlusIcon = (p) => (
+  <Icon {...p}>
+    <path d="M12 5v14M5 12h14" />
+  </Icon>
+);
+export const XIcon = (p) => (
+  <Icon {...p}>
+    <path d="M18 6 6 18M6 6l12 12" />
+  </Icon>
+);
+export const PencilIcon = (p) => (
+  <Icon {...p}>
+    <path d="M17 3a2.85 2.85 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5Z" />
+  </Icon>
+);

@@ -26,7 +26,7 @@ class ManagerMovieSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Movie
-        fields = ["id", "title", "language", "certificate", "runtime_minutes"]
+        fields = ["id", "title", "language", "certificate", "runtime_minutes", "poster_url"]
 
 
 class ManagedShowtimeSerializer(serializers.ModelSerializer):
@@ -35,9 +35,6 @@ class ManagedShowtimeSerializer(serializers.ModelSerializer):
     movie = ManagerMovieSerializer(read_only=True)
     alerts_sent = serializers.IntegerField(
         read_only=True, help_text="How many alerts users have received about this show."
-    )
-    can_delete = serializers.SerializerMethodField(
-        help_text="True while nobody has been alerted about it (otherwise: cancel it)."
     )
 
     class Meta:
@@ -55,11 +52,7 @@ class ManagedShowtimeSerializer(serializers.ModelSerializer):
             "status",
             "source",
             "alerts_sent",
-            "can_delete",
         ]
-
-    def get_can_delete(self, show) -> bool:
-        return getattr(show, "alerts_sent", 0) == 0
 
 
 class AddShowSerializer(serializers.Serializer):

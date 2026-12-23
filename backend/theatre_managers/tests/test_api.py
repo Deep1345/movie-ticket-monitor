@@ -7,7 +7,7 @@ from django.utils import timezone
 from rest_framework.throttling import SimpleRateThrottle
 
 from accounts.tests.factories import UserFactory
-from alerts.models import ChangeEvent, Notification, TelegramLink
+from alerts.models import Notification, TelegramLink
 from alerts.tests.conftest import FakeTelegram
 from catalog.models import Showtime
 from catalog.tests.factories import MovieFactory, ShowtimeFactory, TheatreFactory, tomorrow_at
@@ -53,6 +53,15 @@ class TestAccess:
         api_client.force_login(UserFactory())
         assert api_client.get("/api/auth/me/").json()["is_theatre_manager"] is False
 
+    def test_a_manager_account_has_no_watchlists(self, client, theatre):
+        """Manager accounts only manage shows: the watchlists API is closed to them."""
+        assert client.get("/api/watchlists/").status_code == 403
+        response = client.post("/api/watchlists/", {"city": theatre.city_id}, format="json")
+        assert response.status_code == 403
+        assert response.json()["error"]["message"] == (
+            "Theatre manager accounts can't have watchlists."
+        )
+
     def test_lists_only_my_theatres(self, client, theatre, show):
         TheatreFactory(name="Someone else's")
         # Another show on the same screen: the screen is still listed once.
@@ -68,7 +77,6 @@ class TestAccess:
         assert client.get(f"{SHOWS}{other.id}/").status_code == 404
         assert client.patch(f"{SHOWS}{other.id}/", {"price": "1"}).status_code == 404
         assert client.post(status_url(other), {"status": "cancelled"}).status_code == 404
-        assert client.delete(f"{SHOWS}{other.id}/").status_code == 404
         other.refresh_from_db()
         assert other.status == Status.AVAILABLE
 
@@ -100,7 +108,6 @@ class TestList:
         rows = client.get(SHOWS, {"theatre": theatre.id, "date": tomorrow.isoformat()}).json()
         assert [row["id"] for row in rows] == [show.id]
         assert rows[0]["alerts_sent"] == 0
-        assert rows[0]["can_delete"] is True
 
     def test_a_bad_date_is_400(self, client, theatre):
         assert client.get(SHOWS, {"theatre": theatre.id, "date": "tomorrow"}).status_code == 400
@@ -258,7 +265,7 @@ class TestStatus:
 
 
 # --- Editing and deleting ----------------
-class TestEditAndDelete:
+class TestEdit:
     def test_edit_price_and_seats_alerts_nobody(self, client, show, watcher):
         response = client.patch(
             f"{SHOWS}{show.id}/", {"price": "350.00", "seats_left": 40}, format="json"
@@ -285,26 +292,10 @@ class TestEditAndDelete:
     def test_put_is_not_allowed(self, client, show):
         assert client.put(f"{SHOWS}{show.id}/", {}, format="json").status_code == 405
 
-    def test_delete_a_show_nobody_heard_about(self, client, theatre):
-        created = client.post(SHOWS, new_show_body(theatre, MovieFactory()), format="json").json()
-        show_id = created["showtime"]["id"]
-        assert created["alerts"]["notifications"] == 0
-
-        assert client.delete(f"{SHOWS}{show_id}/").status_code == 204
-        assert not Showtime.objects.filter(pk=show_id).exists()
-        assert not ChangeEvent.objects.filter(showtime_id=show_id).exists()
-
-    def test_a_show_people_were_alerted_about_must_be_cancelled_instead(
-        self, client, show, watcher
-    ):
-        client.post(status_url(show), {"status": "filling_fast"}, format="json")
-
-        response = client.delete(f"{SHOWS}{show.id}/")
-
-        assert response.status_code == 409
-        assert response.json()["error"]["code"] == "already_alerted"
+    def test_there_is_no_delete_only_cancel(self, client, show):
+        """Deleting would make a show vanish for people who were told about it. Cancel instead."""
+        assert client.delete(f"{SHOWS}{show.id}/").status_code == 405
         assert Showtime.objects.filter(pk=show.pk).exists()
-        assert client.get(f"{SHOWS}{show.id}/").json()["can_delete"] is False
 
 
 def test_writes_have_their_own_rate_limit(client, show, monkeypatch):

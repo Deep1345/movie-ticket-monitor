@@ -1,4 +1,4 @@
-import { Link, NavLink, Outlet, useLocation, useNavigate } from "react-router";
+import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 import { useAuth } from "../auth.jsx";
 import { useTheme } from "../theme.js";
@@ -53,13 +53,27 @@ function UserMenu() {
     navigate("/");
   }
 
+  const initial = (user.first_name || user.username).slice(0, 1).toUpperCase();
+  const name = user.first_name || user.username;
+
   return (
     <div className="user-menu">
-      <AlertsBell />
-      <NavLink to="/account" className="user-chip">
-        <span className="avatar">{(user.first_name || user.username).slice(0, 1).toUpperCase()}</span>
-        <span className="user-name">{user.first_name || user.username}</span>
-      </NavLink>
+      {/* Managers have no watchlists, so no alerts and no account settings: just their name. */}
+      {user.is_theatre_manager ? (
+        <span className="user-chip">
+          <span className="avatar">{initial}</span>
+          <span className="user-name">{name}</span>
+          <span className="pill">Manager</span>
+        </span>
+      ) : (
+        <>
+          <AlertsBell />
+          <NavLink to="/account" className="user-chip">
+            <span className="avatar">{initial}</span>
+            <span className="user-name">{name}</span>
+          </NavLink>
+        </>
+      )}
       <button type="button" className="icon-button" onClick={handleLogout} aria-label="Log out" title="Log out">
         <LogOutIcon />
       </button>
@@ -70,30 +84,36 @@ function UserMenu() {
 export default function Layout() {
   const location = useLocation();
   const { user } = useAuth();
+  // A theatre manager account is only for managing shows (Day 14b): every other page sends it
+  // to /manage. Normal users and visitors see the site as before.
+  const isManager = Boolean(user?.is_theatre_manager);
+  const managerElsewhere = isManager && !location.pathname.startsWith("/manage");
   return (
     <UnreadProvider>
       <header className="site-header">
         <div className="header-inner">
-          <Link to="/" className="brand">
+          <Link to={isManager ? "/manage" : "/"} className="brand">
             <span className="brand-mark">
               <TicketIcon size={16} />
             </span>
             <span className="brand-text">TicketMonitor</span>
           </Link>
           <nav className="main-nav" aria-label="Main">
-            <NavLink to="/" end className="header-link">
-              Cities
-            </NavLink>
-            {user && (
-              <NavLink to="/watchlists" className="header-link">
-                Watchlists
-              </NavLink>
-            )}
-            {/* Only theatre managers (Day 14b) see this. */}
-            {user?.is_theatre_manager && (
+            {isManager ? (
               <NavLink to="/manage" className="header-link">
                 Manage
               </NavLink>
+            ) : (
+              <>
+                <NavLink to="/" end className="header-link">
+                  Cities
+                </NavLink>
+                {user && (
+                  <NavLink to="/watchlists" className="header-link">
+                    Watchlists
+                  </NavLink>
+                )}
+              </>
             )}
           </nav>
           <div className="header-spacer" />
@@ -103,7 +123,7 @@ export default function Layout() {
       </header>
       {/* key = path, so each page fades in when you navigate */}
       <main className="page" key={location.pathname}>
-        <Outlet />
+        {managerElsewhere ? <Navigate to="/manage" replace /> : <Outlet />}
       </main>
       <footer className="site-footer">
         <div className="footer-inner">

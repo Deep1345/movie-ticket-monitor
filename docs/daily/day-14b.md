@@ -4,7 +4,7 @@
 
 **A second role: the theatre manager.** A manager signs in like anyone else, sees a **Manage** link, and can change
 their own theatres' shows: add a show, mark it filling fast or sold out, reopen it with seats, cancel it, edit price,
-seats or screen, and delete a mistake nobody was alerted about.
+seats or screen. There is no delete: a show that shouldn't happen is cancelled.
 
 **Every change goes through the alert pipeline** built on Day 11, `record_change()`. So it alerts exactly the users
 whose watchlists match, in the app and on Telegram, and the page says how many alerts it sent. Testing alerts no longer
@@ -51,8 +51,8 @@ needs `simulate_change`.
   The server enforces this; the UI only offers the buttons that fit.
 - **Locking before checking.** The status rules are checked *after* `select_for_update()`. Checking first would let two
   managers both see "available", and one could sell out a show the other just cancelled.
-- **Soft vs hard delete.** Deleting a show people were told about would make it silently vanish for them. Cancelling
-  keeps the history and tells them. Hard delete is only for mistakes nobody saw.
+- **Cancel, never delete.** Deleting a show people were told about would make it silently vanish for them. Cancelling
+  keeps the history and tells them, so managers have no delete at all; `DELETE` on a show answers 405.
 
 ## 4. Common mistakes
 
@@ -70,7 +70,7 @@ needs `simulate_change`.
 
 1. Why does another manager's show answer 404 and not 403?
 2. Two managers press "Sold out" and "Cancel show" on the same show at the same moment. What happens, step by step?
-3. Why can't a manager delete a show that has `alerts_sent > 0`, and what should they do instead?
+3. Why can't a manager delete a show, and what do they do instead?
 4. A manager marks a show filling fast, then available, then filling fast again within 5 minutes. How many "Filling
    fast" alerts does a watcher get, and which rule decides that?
 5. Why is `create_demo_managers` given its password through an environment variable, not a command-line argument?
@@ -90,8 +90,8 @@ showtime?) and why. Ask for a review when you've tried it.
    - If "Sold out" goes first, it commits sold out and its alert. "Cancel" then locks the row, sees sold out (still
      changeable), cancels it, and sends a "Cancelled" alert.
    - If "Cancel" goes first, the "Sold out" request then sees a cancelled show and gets 409 `show_locked`.
-3. People have already been told about it. Deleting would make the show disappear without a word. Cancel it instead:
-   that sends a "Cancelled" alert and keeps the history.
+3. People may have been told about it. Deleting would make the show disappear without a word. Cancelling sends a
+   "Cancelled" alert and keeps the history.
 4. One. `_cooling_down()` allows the same kind of change on the same show at most once every 10 minutes. The second
    "Filling fast" is saved as the show's state, but no new event or alert is made. (Going back to available never
    alerts anyway.)

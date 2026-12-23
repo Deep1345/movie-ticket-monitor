@@ -455,9 +455,10 @@ Goal: a second role. Theatre managers change their own theatres' shows, and ever
 - **D14b.S1** A `theatre_managers` app with `TheatreManager(user, theatre)`, unique per pair. Being a manager means
   having at least one row; only an admin creates them. Admin page, `is_theatre_manager` in `/api/auth/me/`, and a
   `create_demo_managers` command (password from `DEMO_MANAGER_PASSWORD`, never committed).
-- **D14b.S2** `/api/manage/`: theatres, movies, showtimes (list, add, edit price/seats/screen, a status action, delete).
+- **D14b.S2** `/api/manage/`: theatres, movies, showtimes (list, add, edit price/seats/screen, a status action). No
+  delete: a show that shouldn't happen is cancelled, which tells the people watching it.
   - Rules: only your own theatres (others are 404); shows that started and cancelled shows are locked (409);
-    no clashing shows on one screen; delete only when nobody was alerted (otherwise cancel).
+    no clashing shows on one screen.
   - Status changes are made under a row lock. Writes have their own `manage` rate limit.
 - **D14b.S3** [UI] A `/manage` page and a "Manage" header link for managers only. Each change shows how many alerts it
   sent.

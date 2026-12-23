@@ -2601,3 +2601,36 @@ no theatre, format or dates. A test now pins this down.
   - no console errors after the fix.
 - **Neon:** `migrate` applied `theatre_managers.0001` and `create_demo_managers` linked 7 theatres; the login was
   checked. The live site kept answering 200. The `/manage` page goes live with the next push.
+
+**Follow-up (developer's request): manager accounts only see the Manage page**
+- **Header:** managers see only **Manage**, with no Cities or Watchlists links, no alerts bell, and their name with a
+  "Manager" tag that isn't a link. The logo goes to `/manage`.
+- **Other pages:** any other page (`/`, cities, theatres, `/watchlists`, `/alerts`, `/account`) sends a manager to
+  `/manage`, in `Layout.jsx`.
+- **No polling:** the unread-count poll is skipped for managers (`unread.jsx`).
+- **Server side:** the watchlists API refuses manager accounts with 403 "Theatre manager accounts can't have
+  watchlists." (`watchlists/views.py`, `IsNotTheatreManager`).
+- **Checks:** 514 tests pass and the build is clean.
+  - In Chrome, a manager visiting 6 different pages always ended on `/manage`, with 0 unread polls.
+  - A normal user still saw Cities, Watchlists and the bell, and `/manage` told them "For theatre managers".
+
+**Follow-up (developer's request): no delete, and a more polished Manage page**
+- **Delete removed everywhere.** No `delete_show`, no `can_delete` field, no Delete button; `DELETE` on a show answers
+  405. A show that shouldn't happen is cancelled, which tells the people watching it.
+- **Manage page redesign:**
+  - a theatre header card;
+  - status tiles with counts (All, Available, Filling fast, Sold out, Cancelled) that also filter the list;
+  - each show as one row: time and screen, poster, title, format, language and price, seats left (amber when 20 or
+    fewer), alerts sent, a status switch (Available, Filling fast, Sold out), and Edit and Cancel icon buttons;
+  - from Sold out, the switch asks how many seats go back on sale;
+  - cancelling asks to confirm in a red panel;
+  - the Add show form has a poster preview;
+  - a toast after each change, e.g. `"Sold out" alert sent to 1 person`;
+  - a phone layout.
+- `ManagerMovieSerializer` also returns `poster_url`.
+- **Checks:** 513 tests pass (two delete tests replaced by one "DELETE gives 405" test), and the schema and
+  build are clean.
+  - In Chrome: no delete button anywhere; Filling fast, Sold out, Reopen (20 seats) and Cancel each showed the right
+    toast; the Cancelled filter showed 1 row.
+  - The watching user received all 4 alerts.
+  - On a 390 px screen, the page is no wider than the screen, and dark mode was checked.

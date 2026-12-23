@@ -12,9 +12,9 @@ only decides *whether* a change is allowed and *what* the new state is.
     change_status "available"      available, N seats         Seats available (from sold out)
     change_status "cancelled"      cancelled (final)          Cancelled
     edit_show                      new price / seats / screen none
-    delete_show                    gone (only if nobody was alerted about it)
 
-Shows that have started, and cancelled shows, can't be changed any more.
+Shows that have started, and cancelled shows, can't be changed any more. There is no delete: a
+show that shouldn't happen is *cancelled*, so the people watching it are told.
 """
 
 import logging
@@ -25,7 +25,6 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import exceptions, status
 
-from alerts.models import ChangeEvent, Notification
 from alerts.services import ShowtimeData, record_change
 from catalog.models import Showtime, Theatre
 
@@ -42,14 +41,6 @@ class ShowLocked(exceptions.APIException):
     status_code = status.HTTP_409_CONFLICT
     default_code = "show_locked"
     default_detail = "This show has started or was cancelled, so it can't be changed."
-
-
-class AlreadyAlerted(exceptions.APIException):
-    status_code = status.HTTP_409_CONFLICT
-    default_code = "already_alerted"
-    default_detail = (
-        "People were already alerted about this show, so it can't be deleted. Cancel it instead."
-    )
 
 
 def managed_theatres(user):
@@ -223,21 +214,3 @@ def edit_show(*, user, showtime, **changes):
         result = record_change(ShowtimeData.from_showtime(show, **changes))
     _log(user, "edit", result.showtime, result, fields=sorted(changes))
     return result
-
-
-def delete_show(*, user, showtime):
-    """Delete a show nobody has been alerted about (e.g. one added by mistake).
-
-    Once someone got an alert about it, deleting would make the show silently disappear for
-    them, so it must be cancelled instead (which tells them).
-    """
-    with transaction.atomic():
-        show = _locked_copy(showtime.id)
-        if show.start_time <= timezone.now():
-            raise ShowLocked("This show has already started.")
-        if Notification.objects.filter(event__showtime=show).exists():
-            raise AlreadyAlerted()
-        _log(user, "delete", show)
-        # Its events reached nobody, so they go too (they'd only point at a missing show).
-        ChangeEvent.objects.filter(showtime=show).delete()
-        show.delete()

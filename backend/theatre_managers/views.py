@@ -7,10 +7,12 @@
     GET    /api/manage/showtimes/{id}/           one show
     PATCH  /api/manage/showtimes/{id}/           change price, seats, screen (no alert)
     POST   /api/manage/showtimes/{id}/status/    filling fast / sold out / reopen / cancel
-    DELETE /api/manage/showtimes/{id}/           delete a show nobody was alerted about
 
 Only theatre managers get in (403 for other users, 401 when logged out). A manager only ever
 sees their own theatres' shows: any other show is a 404, as if it didn't exist.
+
+Shows are never deleted: a show that shouldn't happen is cancelled, which tells the people
+watching it.
 """
 
 from datetime import datetime, time, timedelta
@@ -126,11 +128,11 @@ class ManagedShowtimeViewSet(
     ManagerAPIMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
-    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     serializer_class = ManagedShowtimeSerializer
-    http_method_names = ["get", "post", "patch", "delete", "head", "options"]
+    # No PUT (PATCH is enough) and no DELETE (cancel instead): both answer 405.
+    http_method_names = ["get", "post", "patch", "head", "options"]
 
     @staticmethod
     def annotated(queryset):
@@ -218,8 +220,3 @@ class ManagedShowtimeViewSet(
             seats_left=form.validated_data.get("seats_left"),
         )
         return change_response(result, request)
-
-    @extend_schema(summary="Delete a show nobody was alerted about (otherwise cancel it)")
-    def destroy(self, request, *args, **kwargs):
-        services.delete_show(user=request.user, showtime=self.get_object())
-        return Response(status=status.HTTP_204_NO_CONTENT)

@@ -12,10 +12,20 @@ cookie logs you in, so Django checks the request really comes from our pages).
 
 from drf_spectacular.utils import extend_schema, extend_schema_view
 from rest_framework import viewsets
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import BasePermission, IsAuthenticated
 
 from .models import Subscription
 from .serializers import SubscriptionSerializer
+
+
+class IsNotTheatreManager(BasePermission):
+    """Theatre manager accounts are only for managing shows (Day 14b): they don't follow
+    shows themselves, so they have no watchlists (and so never get alerts)."""
+
+    message = "Theatre manager accounts can't have watchlists."
+
+    def has_permission(self, request, view):
+        return not request.user.theatre_roles.exists()
 
 
 @extend_schema_view(
@@ -35,7 +45,7 @@ class SubscriptionViewSet(viewsets.ModelViewSet):
 
     serializer_class = SubscriptionSerializer
     # The project default already requires login; written here too so it's obvious when reading.
-    permission_classes = [IsAuthenticated]
+    permission_classes = [IsAuthenticated, IsNotTheatreManager]
     # ModelViewSet also offers PUT (replace the whole object). The API contract only has PATCH,
     # which is all a client needs, so PUT is switched off and returns 405 Method Not Allowed.
     http_method_names = ["get", "post", "patch", "delete", "head", "options"]

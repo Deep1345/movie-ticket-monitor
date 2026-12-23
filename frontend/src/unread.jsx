@@ -26,7 +26,8 @@ export function UnreadProvider({ children }) {
   }, []);
 
   useEffect(() => {
-    if (!user) {
+    // Logged out, or a theatre manager (they have no watchlists, so never any alerts): no polling.
+    if (!user || user.is_theatre_manager) {
       setCount(0);
       return undefined;
     }
